@@ -1,0 +1,21 @@
+Case A - Arabic
+ريراقتلا ةصنم يف مكب ابحرم
+Case B1 - Arabic + numbers (line 1)
+INV-2026-00125 :ةروتافلا مقر
+Case B2 - Arabic + numbers (line 2)
+أ.د 1,250.75 :يلامجإلا
+Case C-rtl - Mixed BiDi, RTL paragraph
+Total 1,250.75 JOD - دمحم دمحأ ليمعلا - Invoice INV-2026-00125
+Case C-ltr - Mixed BiDi, LTR paragraph
+Invoice INV-2026-00125 - دمحم دمحأ ليمعلا - Total 1,250.75 JOD
+Case D - Punctuation
+Invoice #125: 150.00 JOD - دمحأ (2026/09/19)
+Case E - Multiline (wrapped at 260pt)
+ةيلاملا ريراقتلاو ريتاوفلا ءاشنإ ريراقتلا ةصنم حيتت
+ىلإ نيميلا نم هاجتالل لماك معد عم ةيبرعلا ةغللاب
+لثم ريتاوفلا ماقرأ ضرعتو ،راسيلا
+1,250.75 لثم غلابملاو INV-2026-00125
+ميسقت معدت امك ،يبرعلا صنلا لخاد حيحص لكشب
+.تاملكلا رسك نود رطسأ ةدع ىلإ ليوطلا صنلا
+Case F - Latin
+The quick brown fox jumps over the lazy dog.

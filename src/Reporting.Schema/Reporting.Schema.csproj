@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Dependency rule: this project references NOTHING except the .NET base class library.
+    It is the shared contract for the engine, the server, the SDKs and the designers.
+    See docs/adr/ADR-008-no-infrastructure-in-core-models.md.
+  -->
+
+</Project>

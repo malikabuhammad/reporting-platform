@@ -1,0 +1,16 @@
+Case A - Arabic
+￾￾￾￾￾ ￾￾￾ ￾￾ ￾￾￾￾ ا￾￾￾￾ر￾￾
+Case B1 - Arabic + numbers ￾line 1￾
+ر￾￾ ا￾￾￾￾￾رة: 00125-2026-INV
+Case B2 - Arabic + numbers ￾line 2￾
+ا￾￾￾￾￾￾￾: 75.250,1 د.أ
+Case C-rtl - Mixed BiDi, RTL paragraph
+Total 1,250￾75 JOD - ￾￾￾￾ ￾￾￾أ￾￾￾￾￾ ا - Invoice INV-2026-00125
+Case C-ltr - Mixed BiDi, LTR paragraph
+Invoice INV-2026-00125 - ￾￾￾￾ ￾￾￾أ￾￾￾￾￾ ا - Total 1,250￾75 JOD
+Case D - Punctuation
+Invoice #125: 150￾00 JOD - ￾￾￾أ) 2026/09/19)
+Case E - Multiline ￾wrapped at 260pt￾
+￾￾￾￾ ￾￾￾￾ ا￾￾￾￾ر￾￾ إ￾￾￾ء ا￾￾￾ا￾￾￾ وا￾￾￾￾ر￾￾ ا￾￾￾￾￾￾
+￾￾￾￾￾￾ ا￾￾￾￾￾￾ ￾￾ د￾￾ ￾￾￾￾ ￾￾￾￾￾￾ه ￾￾ ا￾￾￾￾￾ إ￾￾
+ا￾￾￾￾ر، و￾￾￾ض أر￾￾م ا￾￾￾ا￾￾￾ ￾￾￾

@@ -1,0 +1,32 @@
+‫‪Case A - Arabic‬‬
+
+‫مرحبا بكم في منصة التقارير‬
+
+‫)‪Case B1 - Arabic + numbers (line 1‬‬
+
+‫رقم الفاتورة‪52100-6202-VNI :‬‬
+
+‫)‪Case B2 - Arabic + numbers (line 2‬‬
+
+‫الإجمالي‪ 57.052,1 :‬د‪.‬أ‬
+
+‫‪Case C-rtl - Mixed BiDi, RTL paragraph‬‬
+
+‫‪ - 52100-6202-VNI eciovnI‬العميل أحمد محمد ‪DOJ 57.052,1 latoT -‬‬
+
+‫‪Case C-ltr - Mixed BiDi, LTR paragraph‬‬
+‫‪ - Total 1,250.75 JOD‬دمحم دمحأ ليمعلا ‪Invoice INV-2026-00125 -‬‬
+
+‫‪Case D - Punctuation‬‬
+
+‫(‪ )91/90/6202‬أحمد ‪DOJ 00.051 :521# eciovnI -‬‬
+
+‫)‪Case E - Multiline (wrapped at 260pt‬‬
+
+‫تتيح منصة التقارير إنشاء الفواتير والتقارير المالية‬ ‫باللغة العربية مع دعم كامل للاتجاه من اليمين إلى‬
+‫اليسار‪ ،‬وتعرض أرقام الفواتير مثل‬ ‫‪ 52100-6202-VNI‬والمبالغ مثل ‪57.052,1‬‬ ‫بشكل صحيح داخل النص العربي‪ ،‬كما تدعم تقسيم‬ ‫النص الطويل إلى عدة أسطر دون كسر الكلمات‪.‬‬
+
+‫‪Case F - Latin‬‬
+‫‪The quick brown fox jumps over the lazy dog.‬‬
+
+

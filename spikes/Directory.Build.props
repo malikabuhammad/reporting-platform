@@ -1,0 +1,15 @@
+<Project>
+
+  <!--
+    Spikes are throw-away experiments. This file deliberately does NOT import the root
+    Directory.Build.props, and spike projects are NOT part of Reporting.slnx:
+    nothing under src/ may ever reference anything under spikes/.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

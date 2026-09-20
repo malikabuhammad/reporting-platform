@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "1.0",
+  "name": "HelloReport",
+  "pages": [
+    {
+      "size": { "width": 210, "height": 297 },
+      "components": [
+        {
+          "type": "text",
+          "name": "Greeting",
+          "position": { "x": 20, "y": 20 },
+          "size": { "width": 170, "height": 12 },
+          "text": "Hello, World! مرحبا بالعالم",
+          "style": {
+            "fontFamily": "Noto Naskh Arabic",
+            "fontSize": 18,
+            "bold": true,
+            "italic": false,
+            "color": "#1F2937",
+            "horizontalAlignment": "center",
+            "direction": "rtl"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+Case A - Arabic
+ਵਦحٴا بكુ فሒ منصة 7لتقاAير
+Case B1 - Arabic + numbers (line 1)
+INV-2026-00125 :9Aوّلڰا7 ܾڢA
+Case B2 - Arabic + numbers (line 2)
+أ.د 1,250.75 :ሒᇿاᆇإج৑7
+Case C-rtl - Mixed BiDi, RTL paragraph
+Total 1,250ᨈ75 JOD - ڎᆇ୚୘ ڎᆇᅵأ ٭ܭ݄لع7 - Invoice INV-2026-00125
+Case C-ltr - Mixed BiDi, LTR paragraph
+Invoice INV-2026-00125 - ڎᆇ୚୘ ڎᆇᅵأ ٭ܭ݄لع7 - Total 1,250ᨈ75 JOD
+Case D - Punctuation
+Invoice #125: 150ᨈ00 JOD - ڎᆇᅵأ  2026/09/19
+Case E - Multiline (wrapped at 260pt)
+ال٭ةৎ৊7 يرAلتقا7X ଫଃّ7لڰو7 شاء૙5 يرAلتقا7 منصة ٭ںོྥ
+باይዧغة 7لعݠਃಸة مؕ د؜ܾ Ⴄ၍مܭ ఈዳዧ෠ູاه م݆ 7ࡺࢋࢦඔ൹ ᇿ5ى
+مثܭ ଫଃّ7لڰو7 UڢاAأ عݠضّX ،Aسا྘ل7
+1,250.75 مثܭؐ ٴالৎ৊7X INV-2026-00125
+૖ش႟ၽ ොේ٭ں د7خܭ 7لنݧ 7لعݠሒᇀ ،პაႰ ࣁࣖ؜ܾ ّقسࡗࡲ
+7لنݧ 7لطولܭ ᇿ5ى ༟ڎ9 أݿطݠ دVX ܋ཏ ๤7لగၵၽا:.
+Case F - Latin
+The quick brown fox jumps over the lazy dogᨈ

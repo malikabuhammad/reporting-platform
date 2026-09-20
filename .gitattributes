@@ -1,0 +1,12 @@
+# Let git normalise ordinary text files, whatever each developer's autocrlf setting is.
+* text=auto
+
+# Official Unicode data: must stay byte-for-byte identical to unicode.org (unicode/README.md lists SHA-256 hashes).
+unicode/** -text
+
+# Spike evidence (PDFs, rasterisations, extracted text containing arbitrary bytes): never rewrite.
+spikes/TextPdfSpike/out/** -text
+
+*.ttf binary
+*.pdf binary
+*.png binary

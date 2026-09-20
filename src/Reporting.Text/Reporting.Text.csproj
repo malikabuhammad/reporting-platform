@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Dependency rule: this project references NOTHING except the .NET base class library.
+    It holds the Unicode text algorithms the engine owns (ADR-010): pure managed code, no native
+    libraries, no operating-system text APIs, no ICU. Unicode property data is generated at
+    development time from the Unicode Character Database (see /unicode/README.md) and compiled in,
+    so results never depend on the runtime's or the machine's Unicode tables.
+  -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reporting.Text.Tests" />
+  </ItemGroup>
+
+</Project>

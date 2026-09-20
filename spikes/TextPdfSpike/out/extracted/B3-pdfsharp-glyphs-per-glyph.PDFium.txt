@@ -1,0 +1,21 @@
+Case A - Arabic
+ح ا بك ف منصة لتقا ير
+Case B1 - Arabic + numbers (line 1)
+ل ا و : 00125-2026-INV
+Case B2 - Arabic + numbers (line 2)
+إج ا : 75.250,1 د.أ
+Case C-rtl - Mixed BiDi, RTL paragraph
+Total 1,250 75 JOD - أ لع - Invoice INV-2026-00125
+Case C-ltr - Mixed BiDi, LTR paragraph
+Invoice INV-2026-00125 - أ لع - Total 1,250 75 JOD
+Case D - Punctuation
+Invoice #125: 150 00 JOD - أ 2026/09/19
+Case E - Multiline (wrapped at 260pt)
+منصة لتقا ير شاء ل و لتقا ير ال ة
+با غة لع ة م د م اه م ى
+ل سا ، ع ض أ ا ل و مث
+1,250.75 مث ال INV-2026-00125
+ش د خ لن لع ، قس
+لن لطو ى أ ط د ل ا .
+Case F - Latin
+The quick brown fox jumps over the lazy dog

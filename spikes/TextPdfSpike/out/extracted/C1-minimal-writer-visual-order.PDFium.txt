@@ -1,0 +1,21 @@
+Case A - Arabic
+مرحبا بكم في منصة التقارير
+Case B1 - Arabic + numbers (line 1)
+INV-2026-00125 :الفاتورة رقم
+Case B2 - Arabic + numbers (line 2)
+الإجمالي: 75.250,1 د.أ
+Case C-rtl - Mixed BiDi, RTL paragraph
+Total 1,250.75 JOD - محمد أحمد العميل - Invoice INV-2026-00125
+Case C-ltr - Mixed BiDi, LTR paragraph
+Invoice INV-2026-00125 - محمد أحمد العميل - Total 1,250.75 JOD
+Case D - Punctuation
+Invoice #125: 150.00 JOD - أحمد( 2026/09/19(
+Case E - Multiline (wrapped at 260pt)
+تتيح منصة التقارير إنشاء الفواتير والتقارير المالية
+باللغة العربية مع دعم كامل للاتجاه من اليمين إلى
+اليسار، وتعرض أرقام الفواتير مثل
+1,250.75 مثل والمبالغ INV-2026-00125
+بشكل صحيح داخل النص العربي، كما تدعم تقسيم
+النص الطويل إلى عدة أسطر دون كسر الكلمات.
+Case F - Latin
+The quick brown fox jumps over the lazy dog.

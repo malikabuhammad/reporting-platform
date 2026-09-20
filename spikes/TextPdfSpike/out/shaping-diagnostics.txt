@@ -1,0 +1,335 @@
+Joining evidence for "محمد" (each letter shaped alone vs. in context):
+  char    alone(glyphId)  in-word(glyphId)  changed
+  U+0645              85              2904  yes
+  U+062D              61              2906  yes
+  U+0645              85              4487  yes
+  U+062F              63              1678  yes
+  glyph order returned by the shaper (visual, left to right), as clusters: 3 2 1 0
+
+Joining evidence for "الإجمالي" (each letter shaped alone vs. in context):
+  char    alone(glyphId)  in-word(glyphId)  changed
+  U+0627              55                55  no
+  U+0644              84              2513  yes
+  U+0625              53              2517  yes
+  U+062C              60              4473  yes
+  U+0645              85              4487  yes
+  U+0627              55              1543  yes
+  U+0644              84              4607  yes
+  U+064A              90              4626  yes
+  glyph order returned by the shaper (visual, left to right), as clusters: 7 6 5 4 3 2 1 0
+
+=== Case A - Arabic ===
+Logical text       : مرحبا بكم في منصة التقارير
+Paragraph direction: RTL    font size: 16pt    units/em: 1000
+
+Unicode input (logical order) with resolved BiDi embedding level:
+  idx  code    lvl  category
+    0  U+0645    1  OtherLetter
+    1  U+0631    1  OtherLetter
+    2  U+062D    1  OtherLetter
+    3  U+0628    1  OtherLetter
+    4  U+0627    1  OtherLetter
+    5  U+0020    1  SpaceSeparator
+    6  U+0628    1  OtherLetter
+    7  U+0643    1  OtherLetter
+    8  U+0645    1  OtherLetter
+    9  U+0020    1  SpaceSeparator
+   10  U+0641    1  OtherLetter
+   11  U+064A    1  OtherLetter
+   12  U+0020    1  SpaceSeparator
+   13  U+0645    1  OtherLetter
+   14  U+0646    1  OtherLetter
+   15  U+0635    1  OtherLetter
+   16  U+0629    1  OtherLetter
+   17  U+0020    1  SpaceSeparator
+   18  U+0627    1  OtherLetter
+   19  U+0644    1  OtherLetter
+   20  U+062A    1  OtherLetter
+   21  U+0642    1  OtherLetter
+   22  U+0627    1  OtherLetter
+   23  U+0631    1  OtherLetter
+   24  U+064A    1  OtherLetter
+   25  U+0631    1  OtherLetter
+
+Visual runs, left to right (total width 138.32pt):
+
+  run text[0..26)  level 1  direction RTL  width 138.32pt  chars 26  glyphs 26
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0      2037       25  U+0631                    4.78     0.00     0.00  yes
+    1      1996       24  U+064A                    2.82     0.00     0.00  yes
+    2        65       23  U+0631                    7.71     1.33     0.00  
+    3      1543       22  U+0627                    3.66     0.00     0.00  yes
+    4      1711       21  U+0642                    6.05     0.00     0.00  yes
+    5      1658       20  U+062A                    3.90     0.00     0.00  yes
+    6      1843       19  U+0644                    2.80     0.00     0.00  
+    7        55       18  U+0627                    3.47     0.00     0.00  
+    8         1       17  U+0020                    4.67     0.00     0.00  
+    9      1776       16  U+0629                    6.06     0.00     0.00  yes
+    10     1905       15  U+0635                   11.55     0.00     0.00  yes
+    11     1655       14  U+0646                    3.90     0.00     0.00  yes
+    12     1857       13  U+0645                    6.22     0.00     0.00  
+    13        1       12  U+0020                    4.67     0.00     0.00  
+    14     4626       11  U+064A                    7.62     0.00     0.00  yes
+    15     4589       10  U+0641                    3.79     0.00     0.00  
+    16        1        9  U+0020                    4.67     0.00     0.00  
+    17     2753        8  U+0645                    3.62     0.00     0.00  yes
+    18     2739        7  U+0643                    7.47     0.00     0.00  yes
+    19     1611        6  U+0628                    3.04     0.00     0.00  
+    20        1        5  U+0020                    4.67     0.00     0.00  
+    21     1543        4  U+0627                    3.66     0.00     0.00  yes
+    22     1652        3  U+0628                    3.90     0.00     0.00  yes
+    23     1739        2  U+062D                   10.48     0.00     0.00  
+    24     2613        1  U+0631                    7.57     0.00     0.00  yes
+    25     2598        0  U+0645                    5.54     0.00     0.00  
+
+=== Case C-rtl - Mixed BiDi, RTL paragraph ===
+Logical text       : Invoice INV-2026-00125 - العميل أحمد محمد - Total 1,250.75 JOD
+Paragraph direction: RTL    font size: 16pt    units/em: 1000
+
+Unicode input (logical order) with resolved BiDi embedding level:
+  idx  code    lvl  category
+    0  U+0049    2  UppercaseLetter
+    1  U+006E    2  LowercaseLetter
+    2  U+0076    2  LowercaseLetter
+    3  U+006F    2  LowercaseLetter
+    4  U+0069    2  LowercaseLetter
+    5  U+0063    2  LowercaseLetter
+    6  U+0065    2  LowercaseLetter
+    7  U+0020    2  SpaceSeparator
+    8  U+0049    2  UppercaseLetter
+    9  U+004E    2  UppercaseLetter
+   10  U+0056    2  UppercaseLetter
+   11  U+002D    2  DashPunctuation
+   12  U+0032    2  DecimalDigitNumber
+   13  U+0030    2  DecimalDigitNumber
+   14  U+0032    2  DecimalDigitNumber
+   15  U+0036    2  DecimalDigitNumber
+   16  U+002D    2  DashPunctuation
+   17  U+0030    2  DecimalDigitNumber
+   18  U+0030    2  DecimalDigitNumber
+   19  U+0031    2  DecimalDigitNumber
+   20  U+0032    2  DecimalDigitNumber
+   21  U+0035    2  DecimalDigitNumber
+   22  U+0020    1  SpaceSeparator
+   23  U+002D    1  DashPunctuation
+   24  U+0020    1  SpaceSeparator
+   25  U+0627    1  OtherLetter
+   26  U+0644    1  OtherLetter
+   27  U+0639    1  OtherLetter
+   28  U+0645    1  OtherLetter
+   29  U+064A    1  OtherLetter
+   30  U+0644    1  OtherLetter
+   31  U+0020    1  SpaceSeparator
+   32  U+0623    1  OtherLetter
+   33  U+062D    1  OtherLetter
+   34  U+0645    1  OtherLetter
+   35  U+062F    1  OtherLetter
+   36  U+0020    1  SpaceSeparator
+   37  U+0645    1  OtherLetter
+   38  U+062D    1  OtherLetter
+   39  U+0645    1  OtherLetter
+   40  U+062F    1  OtherLetter
+   41  U+0020    1  SpaceSeparator
+   42  U+002D    1  DashPunctuation
+   43  U+0020    1  SpaceSeparator
+   44  U+0054    2  UppercaseLetter
+   45  U+006F    2  LowercaseLetter
+   46  U+0074    2  LowercaseLetter
+   47  U+0061    2  LowercaseLetter
+   48  U+006C    2  LowercaseLetter
+   49  U+0020    2  SpaceSeparator
+   50  U+0031    2  DecimalDigitNumber
+   51  U+002C    2  OtherPunctuation
+   52  U+0032    2  DecimalDigitNumber
+   53  U+0035    2  DecimalDigitNumber
+   54  U+0030    2  DecimalDigitNumber
+   55  U+002E    2  OtherPunctuation
+   56  U+0037    2  DecimalDigitNumber
+   57  U+0035    2  DecimalDigitNumber
+   58  U+0020    2  SpaceSeparator
+   59  U+004A    2  UppercaseLetter
+   60  U+004F    2  UppercaseLetter
+   61  U+0044    2  UppercaseLetter
+
+Visual runs, left to right (total width 408.96pt):
+
+  run text[44..62)  level 2  direction LTR  width 127.57pt  chars 18  glyphs 18
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0      6246       44  U+0054                    9.78     0.00     0.00  
+    1      6270       45  U+006F                    7.95     0.00     0.00  
+    2      6275       46  U+0074                    4.85     0.00     0.00  
+    3      6256       47  U+0061                    6.72     0.00     0.00  
+    4      6267       48  U+006C                    3.98     0.00     0.00  
+    5         1       49  U+0020                    4.67     0.00     0.00  
+    6      6211       50  U+0031                    8.51     0.00     0.00  
+    7      6208       51  U+002C                    3.14     0.00     0.00  
+    8      6212       52  U+0032                    8.51     0.00     0.00  
+    9      6215       53  U+0035                    8.51     0.00     0.00  
+    10     6210       54  U+0030                    8.51     0.00     0.00  
+    11     6664       55  U+002E                    3.23     0.00     0.00  
+    12     6217       56  U+0037                    8.51     0.00     0.00  
+    13     6215       57  U+0035                    8.51     0.00     0.00  
+    14        1       58  U+0020                    4.67     0.00     0.00  
+    15     6236       59  U+004A                    4.74     0.00     0.00  
+    16     6241       60  U+004F                   11.68     0.00     0.00  yes
+    17     6230       61  U+0044                   11.09     0.00     0.00  
+
+  run text[22..44)  level 1  direction RTL  width 115.73pt  chars 22  glyphs 22
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0         1       43  U+0020                    4.67     0.00     0.00  
+    1      6209       42  U+002D                    5.89     0.00     0.00  
+    2         1       41  U+0020                    4.67     0.00     0.00  
+    3      1678       40  U+062F                    7.54     0.00     0.00  yes
+    4      4487       39  U+0645                    3.46     0.00     0.00  yes
+    5      2906       38  U+062D                    3.12     0.00     0.00  yes
+    6      2904       37  U+0645                    5.10     0.00     0.00  
+    7         1       36  U+0020                    4.67     0.00     0.00  
+    8      1678       35  U+062F                    7.54     0.00     0.00  yes
+    9      4487       34  U+0645                    3.46     0.00     0.00  yes
+    10     4469       33  U+062D                    8.22     0.00     0.00  
+    11       51       32  U+0623                    3.74     0.00     0.00  
+    12        1       31  U+0020                    4.67     0.00     0.00  
+    13     1837       30  U+0644                   10.30     0.00     0.00  yes
+    14     1645       29  U+064A                    3.90     0.00     0.00  yes
+    15     1860       28  U+0645                    7.41     0.00     0.00  yes
+    16     1571       27  U+0639                    5.86     0.00     0.00  yes
+    17     1843       26  U+0644                    2.80     0.00     0.00  
+    18       55       25  U+0627                    3.47     0.00     0.00  
+    19        1       24  U+0020                    4.67     0.00     0.00  
+    20     6209       23  U+002D                    5.89     0.00     0.00  
+    21        1       22  U+0020                    4.67     0.00     0.00  
+
+  run text[0..22)  level 2  direction LTR  width 165.66pt  chars 22  glyphs 22
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0      6235        0  U+0049                    5.06     0.00     0.00  
+    1      6269        1  U+006E                    8.30     0.00     0.00  
+    2      6277        2  U+0076                    7.38     0.00     0.00  
+    3      6270        3  U+006F                    7.95     0.00     0.00  
+    4      6264        4  U+0069                    4.21     0.00     0.00  
+    5      6258        5  U+0063                    6.61     0.00     0.00  
+    6      6260        6  U+0065                    6.70     0.00     0.00  
+    7         1        7  U+0020                    4.67     0.00     0.00  
+    8      6235        8  U+0049                    5.06     0.00     0.00  
+    9      6240        9  U+004E                   12.11     0.00     0.00  
+    10     6248       10  U+0056                    9.23     0.00     0.00  
+    11     6209       11  U+002D                    5.89     0.00     0.00  yes
+    12     6212       12  U+0032                    8.51     0.00     0.00  
+    13     6210       13  U+0030                    8.51     0.00     0.00  
+    14     6212       14  U+0032                    8.51     0.00     0.00  
+    15     6216       15  U+0036                    8.51     0.00     0.00  
+    16     6209       16  U+002D                    5.89     0.00     0.00  
+    17     6210       17  U+0030                    8.51     0.00     0.00  
+    18     6210       18  U+0030                    8.51     0.00     0.00  
+    19     6211       19  U+0031                    8.51     0.00     0.00  
+    20     6212       20  U+0032                    8.51     0.00     0.00  
+    21     6215       21  U+0035                    8.51     0.00     0.00  
+
+=== Case D - Punctuation ===
+Logical text       : (2026/09/19) أحمد - Invoice #125: 150.00 JOD
+Paragraph direction: RTL    font size: 16pt    units/em: 1000
+
+Unicode input (logical order) with resolved BiDi embedding level:
+  idx  code    lvl  category
+    0  U+0028    1  OpenPunctuation
+    1  U+0032    2  DecimalDigitNumber
+    2  U+0030    2  DecimalDigitNumber
+    3  U+0032    2  DecimalDigitNumber
+    4  U+0036    2  DecimalDigitNumber
+    5  U+002F    2  OtherPunctuation
+    6  U+0030    2  DecimalDigitNumber
+    7  U+0039    2  DecimalDigitNumber
+    8  U+002F    2  OtherPunctuation
+    9  U+0031    2  DecimalDigitNumber
+   10  U+0039    2  DecimalDigitNumber
+   11  U+0029    1  ClosePunctuation
+   12  U+0020    1  SpaceSeparator
+   13  U+0623    1  OtherLetter
+   14  U+062D    1  OtherLetter
+   15  U+0645    1  OtherLetter
+   16  U+062F    1  OtherLetter
+   17  U+0020    1  SpaceSeparator
+   18  U+002D    1  DashPunctuation
+   19  U+0020    1  SpaceSeparator
+   20  U+0049    2  UppercaseLetter
+   21  U+006E    2  LowercaseLetter
+   22  U+0076    2  LowercaseLetter
+   23  U+006F    2  LowercaseLetter
+   24  U+0069    2  LowercaseLetter
+   25  U+0063    2  LowercaseLetter
+   26  U+0065    2  LowercaseLetter
+   27  U+0020    2  SpaceSeparator
+   28  U+0023    2  OtherPunctuation
+   29  U+0031    2  DecimalDigitNumber
+   30  U+0032    2  DecimalDigitNumber
+   31  U+0035    2  DecimalDigitNumber
+   32  U+003A    2  OtherPunctuation
+   33  U+0020    2  SpaceSeparator
+   34  U+0031    2  DecimalDigitNumber
+   35  U+0035    2  DecimalDigitNumber
+   36  U+0030    2  DecimalDigitNumber
+   37  U+002E    2  OtherPunctuation
+   38  U+0030    2  DecimalDigitNumber
+   39  U+0030    2  DecimalDigitNumber
+   40  U+0020    2  SpaceSeparator
+   41  U+004A    2  UppercaseLetter
+   42  U+004F    2  UppercaseLetter
+   43  U+0044    2  UppercaseLetter
+
+Visual runs, left to right (total width 306.69pt):
+
+  run text[20..44)  level 2  direction LTR  width 170.06pt  chars 24  glyphs 24
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0      6235       20  U+0049                    5.06     0.00     0.00  
+    1      6269       21  U+006E                    8.30     0.00     0.00  
+    2      6277       22  U+0076                    7.38     0.00     0.00  
+    3      6270       23  U+006F                    7.95     0.00     0.00  
+    4      6264       24  U+0069                    4.21     0.00     0.00  
+    5      6258       25  U+0063                    6.61     0.00     0.00  
+    6      6260       26  U+0065                    6.70     0.00     0.00  
+    7         1       27  U+0020                    4.67     0.00     0.00  
+    8      6201       28  U+0023                    7.49     0.00     0.00  
+    9      6211       29  U+0031                    8.51     0.00     0.00  
+    10     6212       30  U+0032                    8.51     0.00     0.00  
+    11     6215       31  U+0035                    8.51     0.00     0.00  
+    12     6220       32  U+003A                    3.52     0.00     0.00  
+    13        1       33  U+0020                    4.67     0.00     0.00  
+    14     6211       34  U+0031                    8.51     0.00     0.00  
+    15     6215       35  U+0035                    8.51     0.00     0.00  
+    16     6210       36  U+0030                    8.51     0.00     0.00  
+    17     6664       37  U+002E                    3.23     0.00     0.00  
+    18     6210       38  U+0030                    8.51     0.00     0.00  
+    19     6210       39  U+0030                    8.51     0.00     0.00  
+    20        1       40  U+0020                    4.67     0.00     0.00  
+    21     6236       41  U+004A                    4.74     0.00     0.00  
+    22     6241       42  U+004F                   11.68     0.00     0.00  yes
+    23     6230       43  U+0044                   11.09     0.00     0.00  
+
+  run text[11..20)  level 1  direction RTL  width 50.19pt  chars 9  glyphs 9
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0         1       19  U+0020                    4.67     0.00     0.00  
+    1      6209       18  U+002D                    5.89     0.00     0.00  
+    2         1       17  U+0020                    4.67     0.00     0.00  
+    3      1678       16  U+062F                    7.54     0.00     0.00  yes
+    4      4487       15  U+0645                    3.46     0.00     0.00  yes
+    5      4469       14  U+062D                    8.22     0.00     0.00  
+    6        51       13  U+0623                    3.74     0.00     0.00  
+    7         1       12  U+0020                    4.67     0.00     0.00  
+    8         3       11  U+0029                    7.33     0.00     0.00  
+
+  run text[1..11)  level 2  direction LTR  width 79.10pt  chars 10  glyphs 10
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0      6212        1  U+0032                    8.51     0.00     0.00  
+    1      6210        2  U+0030                    8.51     0.00     0.00  
+    2      6212        3  U+0032                    8.51     0.00     0.00  
+    3      6216        4  U+0036                    8.51     0.00     0.00  
+    4         6        5  U+002F                    5.50     0.00     0.00  
+    5      6210        6  U+0030                    8.51     0.00     0.00  
+    6      6219        7  U+0039                    8.51     0.00     0.00  
+    7         6        8  U+002F                    5.50     0.00     0.00  
+    8      6211        9  U+0031                    8.51     0.00     0.00  
+    9      6219       10  U+0039                    8.51     0.00     0.00  
+
+  run text[0..1)  level 1  direction RTL  width 7.33pt  chars 1  glyphs 1
+    #   glyphId  cluster  chars-in-cluster      xAdvance  xOffset  yOffset  unsafeToBreak
+    0         4        0  U+0028                    7.33     0.00     0.00  
+

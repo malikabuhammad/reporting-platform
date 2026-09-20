@@ -1,0 +1,18 @@
+# Architecture Decision Records
+
+One file per decision: `ADR-NNN-short-title.md` with the sections **Status, Context, Decision,
+Consequences**. ADRs are immutable once accepted: to change a decision, write a new ADR and mark the
+old one `Superseded by ADR-NNN`.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [001](ADR-001-versioned-json-report-schema.md) | Report definitions use a versioned JSON schema | Accepted |
+| [002](ADR-002-designer-and-engine-are-separate.md) | Designer and rendering engine are separate systems | Accepted |
+| [003](ADR-003-exporters-consume-rendered-document.md) | Exporters consume RenderedDocument, not ReportDefinition | Accepted |
+| [004](ADR-004-safe-expression-language.md) | Expressions cannot execute arbitrary C# or JavaScript | Accepted |
+| [005](ADR-005-web-and-desktop-share-one-schema.md) | Web and Desktop use the same report schema | Accepted |
+| [006](ADR-006-v1-data-sources.md) | V1 data sources are JSON and in-memory objects only | Accepted |
+| [007](ADR-007-arabic-rtl-is-a-core-requirement.md) | Arabic/RTL support is a core requirement | Accepted |
+| [008](ADR-008-no-infrastructure-in-core-models.md) | Infrastructure libraries must not leak into core domain models | Accepted |
+| [009](ADR-009-geometry-in-millimetres.md) | Report geometry is stored in millimetres, font sizes in points | Accepted |
+| [010](ADR-010-text-stack-and-glyph-run-boundary.md) | Text crosses the exporter boundary as engine-shaped glyph runs; HarfBuzz shapes, Skia writes the first PDFs; PDFsharp and QuestPDF rejected | Accepted |

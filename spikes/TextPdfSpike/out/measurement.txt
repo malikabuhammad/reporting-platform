@@ -1,0 +1,31 @@
+Font: Amiri, units/em 1000, glyphs 6710, size 16pt
+
+Vertical metrics (pt)          ascent   descent   lineGap   lineHeight
+  HarfBuzz font extents        17.984    10.144     0.000    28.128
+  Skia SKFontMetrics           17.984    10.144     0.000    28.128
+
+Run width: sum of HarfBuzz advances vs. Skia's own widths for the SAME glyph ids (do shaper and painter agree?)
+  A      shaped  138.320   skia-nominal  136.976   hmtx-nominal  136.976   GPOS adjustment   1.344
+  B1     shaped  183.936   skia-nominal  184.672   hmtx-nominal  184.672   GPOS adjustment  -0.736
+  B2     shaped  128.736   skia-nominal  128.736   hmtx-nominal  128.736   GPOS adjustment   0.000
+  C-rtl  shaped  408.960   skia-nominal  409.840   hmtx-nominal  409.840   GPOS adjustment  -0.880
+  C-ltr  shaped  408.960   skia-nominal  409.840   hmtx-nominal  409.840   GPOS adjustment  -0.880
+  D      shaped  306.688   skia-nominal  306.832   hmtx-nominal  306.832   GPOS adjustment  -0.144
+  F      shaped  294.992   skia-nominal  294.992   hmtx-nominal  294.992   GPOS adjustment   0.000
+
+Line breaking inputs for Case E:
+  characters 255, glyphs 255, glyphs flagged unsafe-to-break 105
+  glyphs flagged unsafe-to-break whose cluster starts right after a space: 0
+  unwrapped width 1430.78pt -> wrapped at 260pt into 6 lines:
+    width  237.92  runs 1  text[0..51)
+    width  247.66  runs 1  text[52..100)
+    width  173.39  runs 1  text[101..133)
+    width  242.32  runs 3  text[134..170)
+    width  252.69  runs 1  text[171..213)
+    width  253.44  runs 1  text[214..255)
+
+Missing glyphs (the shaper does NOT do font fallback):
+  U+0041 -> glyph 6227
+  U+4E2D -> glyph 0  (.notdef: font has no glyph; fallback must happen BEFORE shaping)
+  U+20AC -> glyph 6613
+  U+0663 -> glyph 115

@@ -1,0 +1,29 @@
+# Reporting
+
+A standalone reporting platform: report template (JSON) + runtime data → paginated document → PDF
+and other outputs. Arabic/RTL is a first-class requirement.
+
+**Current state: on the way to M1.** The report definition schema exists and round-trips through JSON,
+and the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites. There is no
+rendering yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+
+```bash
+dotnet test Reporting.slnx
+```
+
+| Read this | To learn |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | The pipeline, the project boundaries and why they exist |
+| [docs/report-schema.md](docs/report-schema.md) | The report definition JSON format and its versioning |
+| [docs/rendering-pipeline.md](docs/rendering-pipeline.md) | Layout, pagination and the RenderedDocument contract |
+| [docs/text-layout.md](docs/text-layout.md) | Text: BiDi → line breaking → visual runs → shaping → positioning |
+| [unicode/README.md](unicode/README.md) | Pinned Unicode data, how tables are generated, how to update |
+| [docs/expression-language.md](docs/expression-language.md) | The safe expression language (design) |
+| [docs/adr/](docs/adr/README.md) | Architecture decision records |
+| [docs/backlog.md](docs/backlog.md) | Epics, milestones and the next tickets |
+
+`spikes/` holds throw-away experiments that produced a decision (currently
+[TextPdfSpike](spikes/TextPdfSpike/README.md) → ADR-010). Spikes are not part of `Reporting.slnx`
+and nothing under `src/` may reference them.
+
+Requires the .NET 10 SDK.

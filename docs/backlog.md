@@ -16,7 +16,7 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → RD-1 → TXT-2 → LAY-1 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 → LAY-1 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
@@ -90,29 +90,29 @@ Unicode 18.0.0. Conformance: `BidiTest.txt` 770,241 / 770,241 and `BidiCharacter
 - The API returns **levels and per-line visual runs**, never reordered text; L1 is split between
   paragraph time (separators) and line time (end-of-line whitespace).
 
-### TXT-2 — Single-line text shaping behind a core-owned interface
+### TXT-2 — Production HarfBuzz text shaping ✅ done (2026-09-20)
 
-- **Goal:** The layout engine can obtain shaped, measured glyph runs for one line of text without
-  referencing any third-party library.
-- **Scope:** In `Reporting.Text` (next to BiDi, see architecture.md §4.2): the shaping interface and its
-  plain result types, following the neutral model proven in the spike (`Neutral.cs`): glyph id, cluster, advance, offset, unsafe-to-break;
-  run = text range + bidi level + glyphs; line metrics = ascent, descent, line gap. One call shapes
-  **one run** (one direction, one font) with the paragraph as context. New infrastructure project
-  `Reporting.Text.HarfBuzz` implementing it with HarfBuzzSharp: font loaded from bytes via an explicit
-  font registry; font memory owned and pinned by the wrapper (the spike hit an access violation
-  otherwise); work in font units and scale by size / unitsPerEm. It references `Reporting.Text` only.
-  A line = `BidiResult.GetVisualRuns(...)` → shape each run in its own direction; mirroring (L4) and mark
-  ordering (L3) are left to HarfBuzz, and a test must prove brackets come out mirrored in RTL runs.
-  Test font: Amiri (OFL), already vetted in `spikes/TextPdfSpike/assets/fonts/`.
-- **Out of Scope:** Line breaking/wrapping, font fallback across fonts (glyph 0 is reported, not
-  fixed), bold/italic synthesis, system font discovery, caching, any Skia reference.
-- **Acceptance Criteria:** Pure-Latin, pure-Arabic and mixed strings produce runs in correct visual
-  order; glyph ids show joining occurred (`محمد` → 2904, 2906, 4487, 1678 with Amiri 1.002); widths and
-  metrics equal the spike's `measurement.txt`; identical results on Windows and Linux.
-  `Reporting.Text` still has no package reference.
-- **Tests:** Golden tests on glyph ids/advances/clusters for the TXT-1 strings; a stress test that
-  shapes across forced GCs (guards the native-lifetime bug); a dependency test on `Reporting.Text`.
-- **Dependencies:** BIDI-1, RD-1 (shares the font-resource identity).
+Outcome: neutral contracts in `Reporting.Text` (`Reporting.Text.Shaping`: `ITextShaper`, `ShapingRequest`,
+`ShapedRun`, `ShapedGlyph`, `FontFace`, `FontMetrics`, `GlyphBounds`) and the implementation
+`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §4-5.
+Managed binding HarfBuzzSharp **14.2.1.201**, pinned exactly; native engine HarfBuzz **14.2.1** — two
+versions, checked independently. What later tickets should know:
+
+- **Results are in font design units** (integers, Y up) plus `Scale`; the conversion to points, to page
+  coordinates (Y down) and to millimetres belongs to layout, in one place.
+- **A script is required for correct shaping** (without it Arabic does not join). It may be omitted for now,
+  in which case HarfBuzz infers it; itemisation will supply it.
+- **Language is always explicit** (`"und"` by default); it is never taken from the process culture.
+- **A shaped run cannot simply be sliced** at an arbitrary point: measured, and flagged by `UnsafeToBreak`.
+- **Bidi mirroring (L4) is done by HarfBuzz** and is covered by a test, as BIDI-1 required.
+- The TXT-2 ticket listed RD-1 as a dependency ("shares the font-resource identity"). It turned out not to be
+  needed: `FontFace.Id` (content hash + face index) is that identity, and RD-1 can now reference it.
+- **Cluster contract:** `ShapedGlyph.Cluster` is an absolute UTF-16 index into the original string, enforced
+  by `ShapedRun` itself for any shaper. RD-1's `DrawGlyphRun.clusters` should keep exactly this meaning.
+- **Native assets are a deployment concern.** The library references the managed binding only. Windows and
+  macOS natives come with it; **every executable deployed to Linux must reference
+  `HarfBuzzSharp.NativeAssets.Linux [14.2.1.201]` itself.** This is an acceptance criterion for CLI-1 and for
+  the report server. Nothing has been run on Linux or macOS yet.
 
 ### LB-1 — Line-break opportunities (UAX #14) *(outline — needed for wrapping, after M1)*
 
@@ -157,7 +157,9 @@ Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, 
 
 - **Goal:** The exporter-neutral output contract exists, in its own dependency-free project.
 - **Scope:** New `src/Reporting.Rendering` + tests. `RenderedDocument`, `RenderedPage` (size),
-  font resource (identified by content hash + the font program bytes), `DrawGlyphRun` exactly as
+  font resource (identified by `FontFace.Id` from `Reporting.Text` - or an equal, independently defined
+  content hash if `Reporting.Rendering` is to stay free of references; decide in this ticket - plus the font
+  program bytes), `DrawGlyphRun` exactly as
   specified in ADR-010 §1 (font ref, size, colour, baseline origin, glyphs with positions, the run's
   original text, per-glyph clusters, bidi level, logical index), `DrawRectangle` and `ClipArea` only if LAY-1 needs
   them. Fix and document the coordinate system and unit (proposal: points, top-left origin).
@@ -210,7 +212,9 @@ Needed by EPIC 10. Format and transport to be designed then.
 
 - **Goal:** The milestone command works end to end.
 - **Scope:** New `apps/Reporting.Cli`: `reporting render --template <file> --output <file.pdf>
-  [--data <file>] [--font <file>]…`. Composition root wiring engine + shaper + PDF exporter.
+  [--data <file>] [--font <file>]…`. Composition root wiring engine + shaper + PDF exporter. As an
+  executable it references `HarfBuzzSharp.NativeAssets.Linux` at the binding's exact version (see
+  text-layout.md, "Deployment"), and logs `HarfBuzzTextShaper.NativeVersion` in verbose output.
   Non-zero exit code and a readable message for schema/validation errors. `--data` is accepted but
   may only be used once EPIC 2 lands (clear message until then). Argument parsing: hand-rolled or
   `System.CommandLine` — justify the dependency in the PR.

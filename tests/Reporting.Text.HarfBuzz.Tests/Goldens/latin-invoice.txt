@@ -1,0 +1,35 @@
+# Golden shaping result. Do not edit by hand; see GoldenShapingTests.cs.
+harfbuzz:   14.2.1   (native engine, from hb_version_string)
+binding:    HarfBuzzSharp 14.2.1.201   (managed package; NOT the same thing as the engine version)
+font:       sha256:ab391c4147d054c48976e98322ad0eefe1427aa0e0502a12a4c75d80a70cfcd7#0
+text:       U+0049 U+006E U+0076 U+006F U+0069 U+0063 U+0065 U+0020 U+0049 U+004E U+0056 U+002D U+0032 U+0030 U+0032 U+0036 U+002D U+0030 U+0030 U+0031 U+0032 U+0035
+range:      [0, 22)   (UTF-16 indices)
+direction:  LeftToRight
+script:     Latn
+language:   en
+unitsPerEm: 1000
+advanceX:   10354   (design units; glyphs below are in visual order, left to right)
+
+ glyph  cluster  advX  advY  offX  offY  unsafeToBreak  characters of the cluster
+  6235        0   316     0     0     0              -  U+0049
+  6269        1   519     0     0     0              -  U+006E
+  6277        2   461     0     0     0              -  U+0076
+  6270        3   497     0     0     0              -  U+006F
+  6264        4   263     0     0     0              -  U+0069
+  6258        5   413     0     0     0              -  U+0063
+  6260        6   419     0     0     0              -  U+0065
+     1        7   292     0     0     0              -  U+0020
+  6235        8   316     0     0     0              -  U+0049
+  6240        9   757     0     0     0              -  U+004E
+  6248       10   577     0     0     0              -  U+0056
+  6209       11   368     0     0     0            yes  U+002D
+  6212       12   532     0     0     0              -  U+0032
+  6210       13   532     0     0     0              -  U+0030
+  6212       14   532     0     0     0              -  U+0032
+  6216       15   532     0     0     0              -  U+0036
+  6209       16   368     0     0     0              -  U+002D
+  6210       17   532     0     0     0              -  U+0030
+  6210       18   532     0     0     0              -  U+0030
+  6211       19   532     0     0     0              -  U+0031
+  6212       20   532     0     0     0              -  U+0032
+  6215       21   532     0     0     0              -  U+0035

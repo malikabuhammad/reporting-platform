@@ -1,0 +1,17 @@
+# Golden shaping result. Do not edit by hand; see GoldenShapingTests.cs.
+harfbuzz:   14.2.1   (native engine, from hb_version_string)
+binding:    HarfBuzzSharp 14.2.1.201   (managed package; NOT the same thing as the engine version)
+font:       sha256:ab391c4147d054c48976e98322ad0eefe1427aa0e0502a12a4c75d80a70cfcd7#0
+text:       U+006F U+0066 U+0066 U+0069 U+0063 U+0065
+range:      [0, 6)   (UTF-16 indices)
+direction:  LeftToRight
+script:     Latn
+language:   en
+unitsPerEm: 1000
+advanceX:   2124   (design units; glyphs below are in visual order, left to right)
+
+ glyph  cluster  advX  advY  offX  offY  unsafeToBreak  characters of the cluster
+  6270        0   497     0     0     0              -  U+006F
+  6631        1   795     0     0     0              -  U+0066 U+0066 U+0069
+  6258        4   413     0     0     0              -  U+0063
+  6260        5   419     0     0     0              -  U+0065

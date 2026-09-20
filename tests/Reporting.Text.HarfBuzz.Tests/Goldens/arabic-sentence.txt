@@ -1,0 +1,39 @@
+# Golden shaping result. Do not edit by hand; see GoldenShapingTests.cs.
+harfbuzz:   14.2.1   (native engine, from hb_version_string)
+binding:    HarfBuzzSharp 14.2.1.201   (managed package; NOT the same thing as the engine version)
+font:       sha256:ab391c4147d054c48976e98322ad0eefe1427aa0e0502a12a4c75d80a70cfcd7#0
+text:       U+0645 U+0631 U+062D U+0628 U+0627 U+0020 U+0628 U+0643 U+0645 U+0020 U+0641 U+064A U+0020 U+0645 U+0646 U+0635 U+0629 U+0020 U+0627 U+0644 U+062A U+0642 U+0627 U+0631 U+064A U+0631
+range:      [0, 26)   (UTF-16 indices)
+direction:  RightToLeft
+script:     Arab
+language:   ar
+unitsPerEm: 1000
+advanceX:   8645   (design units; glyphs below are in visual order, left to right)
+
+ glyph  cluster  advX  advY  offX  offY  unsafeToBreak  characters of the cluster
+  2037       25   299     0     0     0            yes  U+0631
+  1996       24   176     0     0     0            yes  U+064A
+    65       23   482     0    83     0              -  U+0631
+  1543       22   229     0     0     0            yes  U+0627
+  1711       21   378     0     0     0            yes  U+0642
+  1658       20   244     0     0     0            yes  U+062A
+  1843       19   175     0     0     0              -  U+0644
+    55       18   217     0     0     0              -  U+0627
+     1       17   292     0     0     0              -  U+0020
+  1776       16   379     0     0     0            yes  U+0629
+  1905       15   722     0     0     0            yes  U+0635
+  1655       14   244     0     0     0            yes  U+0646
+  1857       13   389     0     0     0              -  U+0645
+     1       12   292     0     0     0              -  U+0020
+  4626       11   476     0     0     0            yes  U+064A
+  4589       10   237     0     0     0              -  U+0641
+     1        9   292     0     0     0              -  U+0020
+  2753        8   226     0     0     0            yes  U+0645
+  2739        7   467     0     0     0            yes  U+0643
+  1611        6   190     0     0     0              -  U+0628
+     1        5   292     0     0     0              -  U+0020
+  1543        4   229     0     0     0            yes  U+0627
+  1652        3   244     0     0     0            yes  U+0628
+  1739        2   655     0     0     0              -  U+062D
+  2613        1   473     0     0     0            yes  U+0631
+  2598        0   346     0     0     0              -  U+0645

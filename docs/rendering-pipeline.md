@@ -68,13 +68,14 @@ a shaping library provides exactly one of them:
 |---|---|
 | BiDi resolution (UAX #9) | our own managed code — **implemented** in `Reporting.Text` (BIDI-1), passing every case of Unicode's two conformance files |
 | Itemisation / font fallback | our own code; the shaper returns glyph 0 for missing characters and does no fallback |
-| Shaping | HarfBuzz (via HarfBuzzSharp), one run in one direction with one font |
+| Shaping | HarfBuzz (via HarfBuzzSharp), one run in one direction with one script and one font — **implemented** (TXT-2): `ITextShaper` in `Reporting.Text`, `HarfBuzzTextShaper` in `Reporting.Text.HarfBuzz` |
 | Measurement | arithmetic on shaper output: run width = Σ advances (font units × size / unitsPerEm); ascent, descent, line gap from the font's extents |
 | Line-break opportunities (UAX #14) | our own managed code; the shaper only contributes `unsafe-to-break` flags, which say whether a line can be cut out of an already shaped run or must be reshaped |
 
 Two measured facts to design around: the shaped width of a line differs from the sum of its glyphs'
-nominal widths (GPOS), so text **cannot be measured without shaping it**; and handing a shaper a whole
-mixed-direction string mirrors the Latin and the digits, so **BiDi must run before shaping**.
+nominal widths (GPOS), so text **cannot be measured without shaping it**; and passing a mixed-direction
+paragraph to the shaper as one RTL run emits its LTR segments (Latin identifiers, numbers) in the wrong
+visual order, because the whole buffer was treated as one RTL run — so **BiDi must run before shaping**.
 
 ## 4. Pagination
 

@@ -82,14 +82,19 @@ See [ADR-008](adr/ADR-008-no-infrastructure-in-core-models.md).
 
 ```text
 src/Reporting.Schema            ReportDefinition model, versioning, JSON (de)serialization
-src/Reporting.Text              Unicode text algorithms owned by the engine: BiDi (UAX #9) so far
+src/Reporting.Text              Unicode text algorithms (BiDi, UAX #9) and the neutral shaping contracts
+src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the only project that sees HarfBuzzSharp
 tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
+tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
+tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
 ```
 
-Both libraries reference nothing but the .NET base class library and do not reference each other. Empty placeholder projects
+`Reporting.Schema` and `Reporting.Text` reference nothing but the .NET base class library and do not reference
+each other. `Reporting.Text.HarfBuzz` references `Reporting.Text` and the pinned managed HarfBuzzSharp binding only;
+platform-native asset packages belong to executables, never to a library. Empty placeholder projects
 were deliberately **not** created: an empty project documents nothing, but it does add build time,
 and it invites code to be put there "because the project exists". Each project below is created by
 the first ticket that has real code for it.
@@ -172,6 +177,9 @@ Rules that fall out of the diagram:
 ```text
 Reporting.Schema.Tests ──► Reporting.Schema ──► (BCL only)
 Reporting.Text.Tests   ──► Reporting.Text   ──► (BCL only)
+Reporting.Text.HarfBuzz.Tests ──► Reporting.Text.HarfBuzz ──► Reporting.Text
+                                          └──► HarfBuzzSharp [14.2.1.201], managed binding only, pinned exactly
+(native assets are supplied by executables: see text-layout.md, "Deployment: native HarfBuzz library")
 ```
 
 ## 5. Cross-cutting design rules
@@ -227,7 +235,8 @@ Tracked so they are decided deliberately, by a ticket, rather than by accident.
    with text and clusters; SkiaSharp writes the first PDFs; PDFsharp and QuestPDF are rejected. What
    remains a risk: we must own two Unicode algorithms because no credible .NET package exists — BiDi
    (UAX #9) is **done** and passes all 861,948 official conformance cases (BIDI-1); line breaking
-   (UAX #14) is still to come; two native libraries enter at the product's edge (Linux CI
+   (UAX #14) is still to come; production shaping is **done** (TXT-2) but reproducible only for a pinned
+   HarfBuzz and a pinned font — see "Determinism boundary" in text-layout.md; two native libraries enter at the product's edge (Linux CI
    early); Skia appears to embed whole fonts (≈200 KB per font per PDF); and copy/paste order of
    mixed-direction text in Chromium viewers is imperfect for reasons no producer can fix.
 2. **Designer fidelity.** A browser cannot measure text the way the engine does. The designer canvas

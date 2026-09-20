@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <!--
+    A test project is an executable, i.e. a deployment unit, so IT (not the library) brings the Linux native
+    HarfBuzz library - exactly what Reporting.Cli / Reporting.Server will have to do. Windows and macOS natives
+    arrive through the HarfBuzzSharp package itself. The version must equal the library's pin (a test checks).
+  -->
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="[14.2.1.201]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reporting.Text.HarfBuzz\Reporting.Text.HarfBuzz.csproj" />
+  </ItemGroup>
+
+  <!-- The pinned test font (see tests/assets/fonts/README.md) and the golden shaping results. -->
+  <ItemGroup>
+    <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Goldens\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

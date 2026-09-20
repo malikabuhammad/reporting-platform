@@ -53,7 +53,7 @@ Arabic script but is not a native reader — **a native reader should confirm `o
 
 | # | Variant | Looks right? | Font in PDF | Text layer (all cases, characters recovered: PdfPig / PDFium / xpdf) |
 |---|---|---|---|---|
-| A1 | Skia `SKShaper.DrawShapedText`, whole string | ❌ pure Arabic fine; mixed text mirrored: `INV-2026-00125` → `52100-6202-VNI` | embedded | 69 / 59 / 70 % |
+| A1 | Skia `SKShaper.DrawShapedText`, whole string | ❌ pure Arabic fine; LTR segments of mixed text in the wrong visual order: `INV-2026-00125` → `52100-6202-VNI` | embedded | 69 / 59 / 70 % |
 | A2 | Skia, glyph ids + positions | ✅ | embedded | **53 / 46 / 47 %** — contextual glyphs have no Unicode |
 | **A3** | **Skia, glyph ids + positions + text + clusters** | ✅ | embedded (≈214 KB: whole font, see below) | **100 / 99 / 76\* %** |
 | B1 | PDFsharp `DrawString` | ❌ isolated letters, left-to-right | embedded, subset | 100 / 100 / 16 % (of a wrong rendering) |
@@ -95,7 +95,8 @@ text[22..44)  level 1  RTL  22 glyphs  115.73pt   " - العميل أحمد مح
 text[0..22)   level 2  LTR  22 glyphs  165.66pt   "Invoice INV-2026-00125"
 ```
 
-A1 skips this step (one string, one guessed direction) and mirrors Latin and digits. HarfBuzz is
+A1 skips this step (one string, one guessed direction), so the whole buffer is shaped as ONE run and the
+segments of the other direction (Latin identifiers, numbers) come out in the wrong visual order. HarfBuzz is
 behaving correctly: BiDi resolution is simply somebody else's job — ours.
 No maintained, widely used BiDi package exists on NuGet (top hits have a few thousand downloads), and
 RichTextKit's implementation is `internal`.

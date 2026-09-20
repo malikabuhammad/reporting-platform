@@ -390,7 +390,7 @@ public class BidiResolverTests
     }
 
     [Fact]
-    public void The_same_text_in_a_right_to_left_paragraph_mirrors_the_run_order()
+    public void The_same_text_in_a_right_to_left_paragraph_reverses_the_run_order()
     {
         var text = "abc " + Marhaba + " def";
 

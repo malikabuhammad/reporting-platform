@@ -1,9 +1,14 @@
 # Unicode data
 
 Everything the engine knows about Unicode character properties comes from the files in this folder —
-never from the .NET runtime, the operating system or ICU. That is what makes text resolution
-**deterministic**: the same input gives the same levels on Windows, Linux and macOS, today and after a
+never from the .NET runtime, the operating system or ICU. That is what makes **BiDi level resolution**
+deterministic: the same input gives the same levels on Windows, Linux and macOS, today and after a
 runtime upgrade.
+
+This guarantee covers our own algorithms only. Shaping — including bidi mirroring of brackets (rule L4)
+and script detection — is done by HarfBuzz with HarfBuzz's own Unicode data and the selected font, so
+glyph-level results are reproducible only for a pinned HarfBuzz version and a pinned font file. See
+"Determinism boundary" in `docs/text-layout.md`.
 
 | | |
 |---|---|

@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Reporting.Schema/Reporting.Schema.csproj" />
+    <Project Path="src/Reporting.Text.HarfBuzz/Reporting.Text.HarfBuzz.csproj" />
     <Project Path="src/Reporting.Text/Reporting.Text.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reporting.Schema.Tests/Reporting.Schema.Tests.csproj" />
+    <Project Path="tests/Reporting.Text.HarfBuzz.Tests/Reporting.Text.HarfBuzz.Tests.csproj" />
     <Project Path="tests/Reporting.Text.Tests/Reporting.Text.Tests.csproj" />
   </Folder>
 </Solution>

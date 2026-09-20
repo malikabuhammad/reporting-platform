@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The ONLY project that may reference HarfBuzzSharp (ADR-008, ADR-010). It references Reporting.Text and
+    nothing else of ours, and no HarfBuzz type appears in its public API.
+
+    THE VERSION IS PINNED EXACTLY ([x] = "this version and no other"). Shaping output depends on the HarfBuzz
+    engine (its shaping logic and its built-in Unicode data). An upgrade is a deliberate, reviewed change:
+    bump the package, check HarfBuzzTextShaper.ExpectedNativeVersion AND ExpectedBindingVersion (they are two
+    different things and can move independently), run the golden shaping tests and review every difference.
+    See docs/text-layout.md, "Determinism boundary".
+
+    NATIVE ASSETS ARE A DEPLOYMENT CONCERN, NOT THIS LIBRARY'S. This project references the managed binding only.
+    The binding package itself depends on the Windows and macOS native packages, so those platforms work with
+    no further action. LINUX IS NOT INCLUDED: every executable that is deployed to Linux (the future
+    Reporting.Cli, Reporting.Server, a desktop host, and any test project that should run on Linux CI) must
+    reference HarfBuzzSharp.NativeAssets.Linux itself, at exactly the same version.
+    See docs/text-layout.md, "Deployment: native HarfBuzz library".
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp" Version="[14.2.1.201]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reporting.Text\Reporting.Text.csproj" />
+  </ItemGroup>
+
+</Project>

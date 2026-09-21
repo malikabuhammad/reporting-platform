@@ -27,7 +27,7 @@ internal static partial class UnicodeBidiData
     /// <summary>Bidi_Paired_Bracket and its type. False for every character that is not a paired bracket.</summary>
     public static bool TryGetPairedBracket(int codePoint, out int pairedCodePoint, out bool isOpening)
     {
-        var index = BracketCodePoints.BinarySearch(codePoint);
+        var index = Array.BinarySearch(BracketCodePoints, codePoint);
         if (index < 0)
         {
             pairedCodePoint = 0;

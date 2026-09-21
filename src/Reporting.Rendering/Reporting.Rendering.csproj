@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The OUTPUT CONTRACT of the engine (ADR-003, ADR-011). A leaf: it references NOTHING - no other Reporting
+    project, no package. Exporters and viewers reference this project and nothing else of ours, which is what
+    makes "ReportDefinition -> PDF library" impossible to write, and what keeps exporters unable to see
+    shaping, BiDi, layout or HarfBuzz.
+
+    In particular it does not reference Reporting.Text: a DrawGlyphRun is not a ShapedRun, and FontResourceId
+    is not a FontFace. Layout (which references both) performs that transformation.
+  -->
+
+</Project>

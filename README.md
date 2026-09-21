@@ -4,8 +4,9 @@ A standalone reporting platform: report template (JSON) + runtime data → pagin
 and other outputs. Arabic/RTL is a first-class requirement.
 
 **Current state: on the way to M1.** The report definition schema exists and round-trips through JSON,
-the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites, and single runs of
-text are shaped with HarfBuzz behind a neutral interface. There is no layout or rendering yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites, directional runs are
+itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface, and the engine's output contract (`RenderedDocument`)
+is defined. There is no layout and no exporter yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx

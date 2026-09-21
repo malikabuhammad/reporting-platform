@@ -27,6 +27,11 @@
     <ProjectReference Include="..\..\src\Reporting.Text.HarfBuzz\Reporting.Text.HarfBuzz.csproj" />
   </ItemGroup>
 
+  <!-- Synthetic fonts with exact coverage, shared with Reporting.Text.Tests (one definition, linked). -->
+  <ItemGroup>
+    <Compile Include="..\Reporting.Text.Tests\Support\SyntheticFont.cs" Link="Support\SyntheticFont.cs" />
+  </ItemGroup>
+
   <!-- The pinned test font (see tests/assets/fonts/README.md) and the golden shaping results. -->
   <ItemGroup>
     <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

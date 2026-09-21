@@ -82,18 +82,20 @@ See [ADR-008](adr/ADR-008-no-infrastructure-in-core-models.md).
 
 ```text
 src/Reporting.Schema            ReportDefinition model, versioning, JSON (de)serialization
-src/Reporting.Text              Unicode text algorithms (BiDi, UAX #9) and the neutral shaping contracts
+src/Reporting.Text              Unicode text algorithms (BiDi UAX #9, itemisation), font coverage, neutral shaping contracts
 src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the only project that sees HarfBuzzSharp
+src/Reporting.Rendering         the OUTPUT contract: RenderedDocument, pages, DrawGlyphRun / DrawLine / DrawRectangle
 tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
 tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
+tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + font identity transfer from shaping
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
 ```
 
-`Reporting.Schema` and `Reporting.Text` reference nothing but the .NET base class library and do not reference
-each other. `Reporting.Text.HarfBuzz` references `Reporting.Text` and the pinned managed HarfBuzzSharp binding only;
+`Reporting.Schema`, `Reporting.Text` and `Reporting.Rendering` reference nothing but the .NET base class library
+and do not reference each other. `Reporting.Text.HarfBuzz` references `Reporting.Text` and the pinned managed HarfBuzzSharp binding only;
 platform-native asset packages belong to executables, never to a library. Empty placeholder projects
 were deliberately **not** created: an empty project documents nothing, but it does add build time,
 and it invites code to be put there "because the project exists". Each project below is created by
@@ -109,8 +111,8 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Schema` ✅ | Report definition model, versioning, JSON format | nothing | The contract shared with designers/SDKs carries no engine or infrastructure code. |
 | `Reporting.Data` | Uniform read access to runtime data (JSON, in-memory objects); path resolution | nothing | Data access knows nothing about reports or rendering. Future connectors plug in here. |
 | `Reporting.Expressions` | Tokenizer → parser → AST → safe evaluator | `Reporting.Data` (value model) | The expression language is testable in isolation, and cannot reach layout, I/O or hosts. |
-| `Reporting.Text` ✅ | Unicode text algorithms in pure managed code: BiDi resolution (UAX #9) now; line breaking (UAX #14) and the shaping *interface* with its neutral types later. See [text-layout.md](text-layout.md). | nothing | Text algorithms are testable alone against Unicode's conformance suites, and the native shaping project can reference this small leaf instead of the whole layout engine. |
-| `Reporting.Rendering` | The `RenderedDocument` model (pages, draw commands, resources) — **model only** | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
+| `Reporting.Text` ✅ | Unicode text algorithms in pure managed code: BiDi resolution (UAX #9), itemisation (script / font / language, ADR-012), font coverage from `cmap`, and the shaping *interface* with its neutral types; line breaking (UAX #14) later. See [text-layout.md](text-layout.md). | nothing | Text algorithms are testable alone against Unicode's conformance suites, and the native shaping project can reference this small leaf instead of the whole layout engine. |
+| `Reporting.Rendering` ✅ | The `RenderedDocument` model: pages of `DrawGlyphRun` / `DrawLine` / `DrawRectangle` in points, font *identities* (`FontResourceId`) — **model only**, immutable, no serializer (ADR-011) | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
 | `Reporting.Layout` | Layout and pagination; drives the text pipeline | `Schema`, `Data`, `Expressions`, `Rendering`, `Text` | The engine depends on abstractions for fonts/shaping, never on a native library. |
 | `Reporting.Core` | The public entry point: definition + data → `RenderedDocument` | all of the above | Hosts get one small API instead of wiring five libraries. |
 | `Reporting.Export.Pdf` | `RenderedDocument` → PDF bytes | `Reporting.Rendering` + a PDF library | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition` at all. |
@@ -138,6 +140,13 @@ Differences from the initially proposed structure, and why:
    see reports, data, expressions or layout. Had the interface lived in `Reporting.Layout`, the native
    project would reference the whole engine. A second benefit is practical: 860,000 conformance cases
    and a 15 MB data set belong to a project that does one thing.
+   *RD-1:* `Reporting.Rendering` does **not** reference `Reporting.Text`, although a `DrawGlyphRun` is made from
+   a `ShapedRun`. The font identity (`FontResourceId`) and the cluster contract are defined again, independently,
+   in the output contract, and tests keep the two definitions in agreement. The alternative - one shared type -
+   would have made every exporter see the shaping contracts. Layout is the only project that knows both models.
+   *ITEM-1:* itemisation went into `Reporting.Text`, not into a project of its own: it needs nothing but Unicode
+   data and the `FontFace` it already finds there, so a new project would have enforced no rule. It references no
+   shaping library - font coverage is read from the font's `cmap` in managed code (ADR-012).
 4. **`Reporting.Core` naming concern.** In many codebases "Core" means the innermost layer that
    everything depends on; here it is the outermost engine layer that depends on everything. When the
    project is created, consider `Reporting.Engine`. Nothing depends on this decision today.
@@ -177,6 +186,7 @@ Rules that fall out of the diagram:
 ```text
 Reporting.Schema.Tests ──► Reporting.Schema ──► (BCL only)
 Reporting.Text.Tests   ──► Reporting.Text   ──► (BCL only)
+Reporting.Rendering.Tests ──► Reporting.Rendering ──► (BCL only)      (the tests also reference Reporting.Text)
 Reporting.Text.HarfBuzz.Tests ──► Reporting.Text.HarfBuzz ──► Reporting.Text
                                           └──► HarfBuzzSharp [14.2.1.201], managed binding only, pinned exactly
 (native assets are supplied by executables: see text-layout.md, "Deployment: native HarfBuzz library")
@@ -235,8 +245,8 @@ Tracked so they are decided deliberately, by a ticket, rather than by accident.
    with text and clusters; SkiaSharp writes the first PDFs; PDFsharp and QuestPDF are rejected. What
    remains a risk: we must own two Unicode algorithms because no credible .NET package exists — BiDi
    (UAX #9) is **done** and passes all 861,948 official conformance cases (BIDI-1); line breaking
-   (UAX #14) is still to come; production shaping is **done** (TXT-2) but reproducible only for a pinned
-   HarfBuzz and a pinned font — see "Determinism boundary" in text-layout.md; two native libraries enter at the product's edge (Linux CI
+   (UAX #14) is still to come; itemisation (ITEM-1) and production shaping (TXT-2) are **done**; results are reproducible for
+   pinned Unicode data, pinned font bytes, an explicit fallback order and a pinned HarfBuzz — see "Determinism boundary" in text-layout.md; two native libraries enter at the product's edge (Linux CI
    early); Skia appears to embed whole fonts (≈200 KB per font per PDF); and copy/paste order of
    mixed-direction text in Chromium viewers is imperfect for reasons no producer can fix.
 2. **Designer fidelity.** A browser cannot measure text the way the engine does. The designer canvas

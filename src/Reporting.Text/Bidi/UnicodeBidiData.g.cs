@@ -15,7 +15,9 @@ internal static partial class UnicodeBidiData
     // Bidi_Class for the whole code space as contiguous ranges, sorted by start.
     // Each entry is (range start << 8) | BidiClass. A range ends where the next one starts; the last one ends at U+10FFFF.
     // 1272 ranges.
-    private static ReadOnlySpan<uint> ClassRanges =>
+    // A static readonly array, not a ReadOnlySpan property: `ReadOnlySpan<T> X => [constants]` compiles to
+    // RuntimeHelpers.CreateSpan, which is free only when the JIT optimises; in Debug builds it allocates on EVERY access.
+    private static readonly uint[] ClassRanges =
     [
         0x00000009, // 0000..0008 BN
         0x0000090B, // 0009..0009 S
@@ -1293,7 +1295,7 @@ internal static partial class UnicodeBidiData
 
     // Bidi_Paired_Bracket / Bidi_Paired_Bracket_Type, sorted by code point. Three parallel tables.
     // 130 brackets.
-    private static ReadOnlySpan<int> BracketCodePoints =>
+    private static readonly int[] BracketCodePoints =
     [
         0x0028, // open  LEFT PARENTHESIS
         0x0029, // close RIGHT PARENTHESIS
@@ -1427,7 +1429,7 @@ internal static partial class UnicodeBidiData
         0xFF63, // close HALFWIDTH RIGHT CORNER BRACKET
     ];
 
-    private static ReadOnlySpan<int> BracketPairs =>
+    private static readonly int[] BracketPairs =
     [
         0x0029, // pair of 0028
         0x0028, // pair of 0029
@@ -1562,7 +1564,7 @@ internal static partial class UnicodeBidiData
     ];
 
     // true = opening bracket, false = closing bracket
-    private static ReadOnlySpan<bool> BracketIsOpening =>
+    private static readonly bool[] BracketIsOpening =
     [
         true,  // 0028
         false, // 0029

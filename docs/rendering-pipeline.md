@@ -1,8 +1,9 @@
 # Rendering Pipeline
 
-Status: **design only.** Nothing in this document is implemented yet except the input contract
-(`ReportDefinition`). It records the intended shape so the first engine tickets pull in one direction.
-Types and names here are provisional; the tickets that implement them make them final.
+Status: the two contracts at the ends of the pipeline are **implemented** - `ReportDefinition`
+(`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the text
+layer up to shaping ([text-layout.md](text-layout.md)). Data binding, expressions, layout, pagination and every
+exporter are still design only; where this document describes those, names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -43,14 +44,18 @@ formatting to text happens with an explicit culture supplied by the caller of th
 This is where text stops being a string. The text layer has its own document, [text-layout.md](text-layout.md);
 in short, for every text box the engine needs:
 
-1. **Itemization** — split into runs by script, direction and font (font fallback happens here:
-   an Arabic font rarely contains Latin glyphs and vice versa).
-2. **BiDi** — Unicode Bidirectional Algorithm (UAX #9), with the base direction from the style.
+1. **BiDi** — Unicode Bidirectional Algorithm (UAX #9) over the paragraph, with the base direction from the style;
+   per line, directional runs in visual order.
+2. **Itemisation** — each directional run is split into items of one script, one language and one exact font
+   (font fallback happens here, from an explicit ordered font list: an Arabic font rarely has every Latin glyph
+   and vice versa). A BidiRun is a direction boundary, not a shaping run.
 3. **Shaping** — characters → positioned glyphs (Arabic joining forms, ligatures, marks). This
    requires a real shaping engine (HarfBuzz-class). Reversing strings or mapping to presentation
    forms is explicitly rejected (ADR-007).
 4. **Line breaking** — UAX #14 opportunities + measured advances → lines. Lines are broken in
-   *logical* order and reordered to *visual* order per line.
+   *logical* order and reordered to *visual* order per line. Breaking and shaping interact: measuring a
+   candidate line means itemising and shaping it, so steps 1-4 iterate per line (BiDi levels and the
+   itemiser's analysis are computed once per text).
 5. **Metrics** — ascent/descent/line gap from the font, giving line height and box height (`CanGrow`).
 
 The layout engine owns an **interface** describing what it needs (measure/shape this text with this
@@ -67,7 +72,7 @@ a shaping library provides exactly one of them:
 | Responsibility | Provided by |
 |---|---|
 | BiDi resolution (UAX #9) | our own managed code — **implemented** in `Reporting.Text` (BIDI-1), passing every case of Unicode's two conformance files |
-| Itemisation / font fallback | our own code; the shaper returns glyph 0 for missing characters and does no fallback |
+| Itemisation / font fallback | our own code - **implemented** (ITEM-1, ADR-012): `TextItemizer` in `Reporting.Text` splits each BidiRun into `ShapingItem`s by script (pinned Unicode data), font (coverage from the font's `cmap`, explicit ordered fallback list, no OS fallback) and language |
 | Shaping | HarfBuzz (via HarfBuzzSharp), one run in one direction with one script and one font — **implemented** (TXT-2): `ITextShaper` in `Reporting.Text`, `HarfBuzzTextShaper` in `Reporting.Text.HarfBuzz` |
 | Measurement | arithmetic on shaper output: run width = Σ advances (font units × size / unitsPerEm); ascent, descent, line gap from the font's extents |
 | Line-break opportunities (UAX #14) | our own managed code; the shaper only contributes `unsafe-to-break` flags, which say whether a line can be cut out of an already shaped run or must be reshaped |
@@ -139,57 +144,92 @@ bytes of a PDF.
 - Consumers **never** see `ReportDefinition`, data or expressions. `Reporting.Export.Pdf` references
   only `Reporting.Rendering`.
 
-### Shape (conceptual)
+### Shape (implemented — `src/Reporting.Rendering`, ADR-011)
 
 ```text
-RenderedDocument
-├── Resources            fonts (identity + font program bytes), images (bytes + format)
+RenderedDocument                        immutable; an in-memory engine contract, NOT a file format
+├── FontResources[]                     each FontResourceId the document needs, once, in a stable order
 └── Pages[]
-    ├── Size
-    └── Commands[]       in paint order (painter's model: later commands draw on top)
-        ├── DrawGlyphRun    one directional run on one line in one font (ADR-010):
-        │                   font ref, size, colour, baseline origin,
-        │                   glyphs[]   glyph id + position          <- authoritative for drawing
-        │                   text       the run's characters, logical order
-        │                   clusters[] per glyph: index into text   <- makes the text layer possible
-        │                   bidiLevel, logicalIndex (runs are stored in visual order)
-        ├── DrawImage       resource ref + destination rectangle
-        ├── DrawLine        from, to, stroke
-        ├── DrawRectangle   rect, fill, stroke
-        ├── DrawPath        move/line/curve/close segments, fill, stroke
-        └── ClipArea        push/pop a clipping rectangle (scoped)
+    └── RenderedPage
+        ├── Width, Height               points, > 0
+        └── Commands[]                  paint order: a later command draws over an earlier one
+            ├── DrawGlyphRun            finished text (below)
+            ├── DrawLine                X1, Y1, X2, Y2, StrokeWidth (> 0), Color
+            └── DrawRectangle           X, Y, Width, Height, Fill?, Stroke?, StrokeWidth   (fill, stroke or both)
 ```
 
-Coordinates: origin top-left of the page, y downwards, one unit for the whole model (proposed:
-points, the natural unit of fonts and PDF; the layout engine converts from the schema's
-millimetres). To be fixed by the ticket that introduces the model.
+**One unit: points** (1/72 inch), `double`, origin at the page's top-left corner, **Y down**. No second unit,
+no DPI, no pixels anywhere in the model. The schema's millimetres (ADR-009) are converted exactly once, in
+layout (`RenderUnits.PointsPerMillimetre` = 72 / 25.4). Why points: ADR-011.
 
-### Why DrawGlyphRun carries glyphs *and* text *and* clusters
+The command set is **closed** and deliberately tiny. `DrawImage`, `DrawPath`, clipping, links and so on are
+added by the tickets that first need them. There is no table or text-box command: layout reduces those to
+these primitives.
 
-Decided by ADR-010 on the evidence of the TXT-1 spike, not by intuition:
+### DrawGlyphRun: text that is already finished
 
-- **Glyphs** because the engine has already shaped and measured the text. If the exporter received a
-  string, it would have to shape again with possibly different results — for Arabic this means
-  wrong joining, different widths, overflowing boxes — and a backend without a shaper (PDFsharp
-  draws Arabic as isolated left-to-right letters) could not be used at all. A `DrawGlyphRun` is always
-  a single line, single font, single direction. Exporters need zero text intelligence. The spike drove
-  three unrelated PDF backends from the same neutral runs and got identical pages.
-- **Original text and clusters** because glyph ids are not characters. In the spike, a PDF written from
-  glyph ids alone lost about half of its characters on extraction (a medial م has no Unicode value of
-  its own); with text and clusters every character was recovered by every extractor. Text-based
-  consumers (HTML, Excel, accessibility, a browser-shaped viewer fallback) use `text` and ignore glyphs.
-- **What this cannot fix:** the *order* in which a PDF reader returns mixed-direction text is decided by
-  the reader's own heuristics. Chromium's PDFium is exact for pure-Arabic lines but flips Arabic word
-  order on mixed lines and can mangle separated numbers inside RTL lines. An own writer with full
-  control produced the same results as Skia, so this is a documented limitation, not an exporter bug.
-  Related rule for exporters: never wrap whole mixed-direction lines in `/ActualText` — readers then
-  apply their BiDi heuristics a second time.
+```text
+ShapedRun                  design units, Y up, advances + offsets, FontFace          (Reporting.Text)
+   │
+   │  Layout owns this transformation: scale to points, flip Y, walk the pen ONCE,
+   │  place the run on the page, convert the font identity. Nobody else does.
+   ▼
+DrawGlyphRun               points, Y down, FINAL positions, FontResourceId           (Reporting.Rendering)
+   │
+   ├── PDF
+   ├── Viewer
+   └── Print
+```
+
+> **Exporters draw glyph ids at already-determined positions. They do not shape or reflow text.**
+> No BiDi, no HarfBuzz, no line breaking, no kerning, no justification, no re-measuring — and no
+> `ReportDefinition`. An exporter needs no text library at all.
+
+```text
+DrawGlyphRun
+├── Font            FontResourceId   sha256:<hash of the font file>#<face index> — identity by CONTENT
+├── FontSize        points
+├── OriginX/Y       start of the run's baseline on the page
+├── Color
+├── Direction       INFORMATION ONLY (extraction, accessibility, selection, debugging) — never a licence
+│                   to reorder, mirror or reshape: the glyphs are already where they belong
+├── SourceText      REFERENCE to the paragraph's original LOGICAL string; shared, never copied, never reordered
+├── SourceStart/Length   the UTF-16 range of it that this run draws
+├── AdvanceWidth    where the run ends (positions alone cannot say where the last glyph ends)
+└── Glyphs[]        GlyphId · X · Y · Cluster
+                    draw glyph i at (OriginX + X[i], OriginY + Y[i]); that addition is all a consumer computes
+```
+
+- **Positions are final.** Advances, kerning and GPOS offsets are already applied; they do not exist in this
+  model. Pen-walking is where PDF, viewer and print would drift apart, so layout does it once for everybody.
+  Positions are relative to the run origin because that is what a PDF text matrix or a canvas text blob takes,
+  and it lets layout move a finished run without touching its glyphs.
+- **Clusters keep the shaping contract, unchanged:** the absolute UTF-16 index, into the original logical
+  string, of the first code unit of the glyph's cluster — never a glyph index, a run-relative index, a code
+  point count or an index into a visual string. `SourceStart <= Cluster < SourceStart + SourceLength`; never
+  on the low half of a surrogate pair; monotonic in the run's direction. The constructor enforces it, exactly
+  as `ShapedRun` does, so the mapping survives HarfBuzz → layout → RenderedDocument → exporter intact.
+  `GetClusterRange(glyphIndex)` gives an exporter the characters behind a glyph — what PDF-1 needs for
+  ToUnicode / ActualText.
+- **The logical text is authoritative.** All runs of a paragraph share one string instance (strings are
+  immutable, so that is safe and costs a reference). No visual-order string exists. The logical order of the
+  runs on a line is recovered by sorting on `SourceStart`.
+- **The font must be the font.** Glyph ids mean nothing in another font. `FontResourceId` is derived from the
+  font's content, and `FontResourceId.Matches(bytes)` lets an exporter *detect* that it resolved the wrong
+  file. Where the bytes come from at export time is an open question (ADR-011); the document carries
+  identities only.
+
+**Validation happens once, at construction:** finite coordinates, page sizes > 0, stroke widths > 0, glyph ids
+0..65535, a non-default font id, valid source ranges, and the cluster rules above. Consumers never validate.
+Everything is immutable afterwards (collections are copied in and exposed as immutable arrays/spans), so one
+document can be cached and exported to several formats from several threads at once.
 
 ### Allowed to contain
 
-Geometry, colours, stroke/fill descriptions, glyph runs, original text, resource references, raw
-resource bytes (font files, encoded images), page sizes, and later: links/bookmarks/semantic tags
-expressed in neutral terms.
+Today: page sizes, geometry, colours, stroke/fill descriptions, glyph runs, references to the original
+logical text, and font *identities*. Later, when a feature needs them: images, paths, clipping, and
+links/bookmarks/semantic tags expressed in neutral terms. Whether raw resource bytes (font files, encoded
+images) travel inside the document or next to it is an open question (ADR-011); today it holds none.
 
 ### Must never contain
 
@@ -205,7 +245,8 @@ expressed in neutral terms.
 ## 7. Exporters and viewers
 
 An exporter is a function `RenderedDocument → bytes`. The PDF exporter maps commands to PDF content
-streams and embeds (subsetted) fonts from `Resources`. Because `DrawGlyphRun` is glyph-based, the PDF
+streams and embeds (subsetted) fonts, resolved for the document's `FontResources` and verified with
+`FontResourceId.Matches`. Because `DrawGlyphRun` is glyph-based, the PDF
 backend must support drawing by glyph id with embedded fonts — a key criterion when the PDF library
 is chosen (see backlog, EPIC 8).
 

@@ -3,8 +3,8 @@
 How a string from a report becomes positioned glyphs. This document is the map of the text layer;
 the decision record behind it is [ADR-010](adr/ADR-010-text-stack-and-glyph-run-boundary.md).
 
-Status: stages 1 and 3 (BiDi resolution and per-line run ordering, ticket BIDI-1) and stage 4 (shaping one
-run, ticket TXT-2) are **implemented**. Line breaking, itemisation, font fallback and glyph positioning are planned.
+Status: **implemented** - paragraph BiDi resolution and per-line run ordering (BIDI-1), itemisation (ITEM-1)
+and shaping of one item (TXT-2). **Planned** - line breaking (LB-1) and glyph positioning (LAY-1).
 
 ## 1. The stages, and who owns each
 
@@ -15,19 +15,26 @@ Text (logical order, never modified)
 1. Paragraph BiDi resolution      UAX #9  P1-P3, X1-X10, W1-W7, N0-N2, I1-I2, L1(1-3)     ✅ Reporting.Text
   │   → one embedding level per character
   ▼
-2. Logical line breaking          UAX #14 opportunities + measured widths                  ⏳ future (LB-1)
-  │   → line ranges [start, length) in LOGICAL order
+2. Logical line range             UAX #14 opportunities + measured widths                  ⏳ LB-1
+  │   → [start, length) in LOGICAL order
   ▼
-3. Per-line visual run ordering   UAX #9  L1(4), L2                                        ✅ Reporting.Text
-  │   → directional runs, ordered left to right as they appear on the page
+3. Visual BidiRuns of the line    UAX #9  L1(4), L2                                        ✅ Reporting.Text
+  │   → directional runs, left to right as they appear on the page
   ▼
-4. Shaping each run               HarfBuzz: one run = one direction, one script, one font  ✅ Reporting.Text (contracts)
+4. Script / font / language       each BidiRun → one or more ShapingItems                  ✅ Reporting.Text
+   itemisation                    (pinned script data, font coverage, explicit fallback list)
+  │   → homogeneous items: one direction, one script, one language, one exact font
+  ▼
+5. HarfBuzz shaping               one item per call                                        ✅ Reporting.Text (contracts)
   │                                                                                           + Reporting.Text.HarfBuzz
-  │   → glyph ids, advances, offsets, clusters (L3 and L4 happen here)
+  │   → glyph ids, advances, offsets, clusters (UAX #9 L3 and L4 happen here)
   ▼
-5. Glyph positioning              place shaped runs left to right; alignment; baseline     ⏳ LAY-1
+6. Glyph positioning              place shaped items; alignment; baseline                  ⏳ LAY-1
       → DrawGlyphRun commands in the RenderedDocument
 ```
+
+Stages 2 to 5 **iterate**: to know whether a candidate line fits, the line breaker must itemise and shape it
+(see "Line breaking and shaping interact" in §4). Stage 1 and the itemiser's analysis are computed once per text.
 
 Two sentences that prevent most misunderstandings about this pipeline:
 
@@ -88,8 +95,9 @@ How the next stages use it:
 for each line [start, length) chosen by the line breaker:
     x = left edge
     for each run in result.GetVisualRuns(start, length):          // already in page order
-        shaped = shaper.Shape(ShapingRequest.ForRun(text, run, font, fontSize))   // section 4
-        draw shaped.Glyphs at x;  x += shaped.AdvanceWidth
+        for each item in itemizer.Itemize(run):                   // section 4; LOGICAL order inside the run
+            shaped = shaper.Shape(item.ToShapingRequest(fontSize))  // section 5
+        place the shaped items of the run (right to left inside an RTL run); x += their advance widths
 ```
 
 A run is never reversed by us. For a right-to-left run the shaper receives the characters in logical
@@ -157,7 +165,132 @@ A left-to-right paragraph that contains only L, European numbers, separators, ma
 to level 0 everywhere under the full rules; such paragraphs skip the rules. The conformance suites
 exercise this path like any other.
 
-## 4. Stage 4: shaping
+## 4. Stage 4: itemisation
+
+Namespace `Reporting.Text.Itemization` (in `Reporting.Text`: pure managed code, no new project, no dependency).
+It shapes nothing, measures nothing, breaks no lines, and never copies or reorders text.
+
+### BidiRun ≠ ShapingItem
+
+| | `BidiRun` | `ShapingItem` |
+|---|---|---|
+| Means | a logical source range with **one resolved BiDi direction/level** | a range that can be shaped with **one HarfBuzz call** |
+| Homogeneous in | direction only | direction **and** script **and** language **and** exact font face |
+| Produced by | `BidiResult.GetVisualRuns(line)` | `TextItemizer.Itemize(bidiRun)` |
+| May contain | several scripts; characters its font lacks | neither |
+
+A BidiRun is *not* a range that can necessarily be shaped in one go. Itemisation splits each BidiRun into
+one or more ShapingItems; every item lies inside its run, inherits its direction, and refers to the
+original logical string by absolute UTF-16 indices. Items carry no glyphs.
+
+```csharp
+var bidi     = BidiResolver.Resolve(text, ParagraphDirection.RightToLeft);
+var itemizer = new TextItemizer(text, new ItemizationContext(fonts: [primary, fallback1, fallback2], language: "ar"));
+
+foreach (var run in bidi.GetVisualRuns(lineStart, lineLength))        // visual order
+    foreach (var item in itemizer.Itemize(run))                        // LOGICAL order inside the run
+        shaped = shaper.Shape(item.ToShapingRequest(fontSize));        // TXT-2, unchanged
+```
+
+`ShapingItem`: `Text`, `Start`, `Length`, `Direction`, `Script` (ISO 15924), `Language` (BCP 47), `Font` (the
+exact `FontFace`). Invariants, enforced by the item's constructor and by tests (including 3,000 random hostile
+strings): length > 0; inside the BidiRun; the items of a run tile it exactly — no gaps, no overlaps; no item
+starts or ends inside a surrogate pair; direction is the run's; script, language and font are always explicit.
+
+**Why the analysis is per text, not per run.** Script and font of a character depend on context *outside*
+its BidiRun: BiDi puts the `125` of `رقم 125` into a run of its own, yet its script must come from the Arabic
+before it. So `TextItemizer` analyses the whole text once (three byte arrays: script, font, flags per UTF-16
+position) and `Itemize(run)` merely cuts that analysis along a run. One itemizer per text; call it for every
+run of every line. Immutable and thread-safe.
+
+### Script resolution (Common / Inherited)
+
+Source: the Unicode **Script** property from the pinned Unicode Character Database (`Scripts.txt`, with
+ISO 15924 codes from `PropertyValueAliases.txt`), generated into a table exactly like the BiDi data — not
+the .NET runtime, not the OS, not ICU, and not HarfBuzz. Rules, following UAX #24 §5 and common practice
+(ICU's script runs, Chromium, Pango):
+
+1. A character with a real script has that script.
+2. **Common, Inherited and Unknown** characters — spaces, digits, punctuation, symbols, emoji — take the script
+   of the text **before** them. `Invoice INV-2026-00125` and `العميل: أحمد - رقم 125` are therefore single
+   items: the colon, hyphens, spaces and digits start nothing.
+3. At the **start of a paragraph** there is nothing before them, so they take the first real script **after**
+   them (`(123) abcd` is all Latin). A paragraph with no real script at all stays Common (`Zyyy`).
+4. A **closing bracket takes the script of its opening bracket**, and the text after it continues from there
+   (`abc (кириллица) def` → Latin, Cyrillic, Latin — the brackets are not split between two items). Uses the
+   Bidi_Paired_Bracket data already pinned for BiDi, with canonical equivalents; 32 levels deep.
+5. A **combining mark always takes the script of the character it follows**, whatever its own Script value
+   (Arabic marks are mostly `Inherited`, but some are `Arabic`, and a mark can follow a base of another
+   script). A mark never starts an item. The same goes for characters that need no glyph (joiners, directional
+   marks, controls).
+6. Context does **not cross a paragraph separator**; CR LF stays with the paragraph it ends.
+7. **Inside one BidiRun, neutral characters at the very start of the run attach forward**, to the item after
+   them (if that item's font can draw them). What precedes them lies in a *different directional run*, so it is
+   the weaker context. Without this rule `abc ARABIC def` would give the space before `def` an item of its own,
+   and ` - العميل أحمد محمد - ` would start with a three-character "Latin" item.
+
+Not used: **Script_Extensions**. It refines rule 2 for characters shared by a few scripts (Arabic comma,
+tatweel, some marks). With "take the script before" those characters already land in the right item whenever
+they follow text of their own script — the normal case. The known imperfect case is such a character at the
+very start of a paragraph or directly after text of an unrelated script. Adding `ScriptExtensions.txt` later
+changes only this resolver.
+
+### Font selection and fallback
+
+**The only fonts are the ones the caller lists, in the caller's order** — primary first, then explicit
+fallbacks (`ItemizationContext.Fonts`). There is no operating-system lookup, no "similar font", no hidden last
+resort. A character that no listed font covers stays with the primary font and shapes to glyph 0: visibly, and
+identically on every machine. A font registry (family/style → `FontFace`) is a later, separate concern; no
+`IFontResolver` was introduced because nothing needs one yet.
+
+**Coverage** — "can font X represent code point Y?" — is read from the font's own `cmap` table by a small
+managed reader (`FontFace.Supports`), never by shaping and looking for tofu. It is parsed **once per
+`FontFace`**, lazily and thread-safely, into sorted ranges cached on the `FontFace`; a query is a binary search
+and allocates nothing. Subtable priority mirrors HarfBuzz's, formats 0/4/6/12/13 are read, and a test confirms
+that for the real test font the answer equals HarfBuzz's nominal-glyph lookup for **all 1,114,112 code points**.
+
+Rules:
+
+1. The unit of font choice is a **base character with everything attached to it** — combining marks, joiners,
+   variation selectors. One font for the whole unit: a mark is never shaped apart from its base.
+2. Fonts are chosen **per word** (consecutive units of one real script), not per character: the word gets the
+   first listed font that covers **all** of it. A word is never split between two fonts when one font can draw
+   it, because a font boundary inside a word stops Arabic letters joining across it. (Primary font lacks the
+   Arabic marks → the whole vocalised word moves to the fallback, not just the marked letters.)
+3. Only if no single font covers the word is it split: each unit gets the first font covering all of it; failing
+   that, the first covering its base (an emoji keeps its variation selector even if the emoji font lacks it);
+   failing that, the primary font.
+4. Characters that need no glyph never cause a font change.
+5. A neutral unit (space, digit, punctuation) **stays with the font of the unit before it** when that font
+   covers it, so a fallback phrase is one item rather than "word, space, word". If the fallback font lacks the
+   character (say, a hyphen), it must come from another font and the run is split — that is the fonts' doing,
+   and real Arabic fonts carry basic punctuation.
+
+An item boundary appears exactly where the resolved script or the chosen font changes.
+
+### Language
+
+`ItemizationContext.Language` — from the report / text style — is copied to every item; `"und"` when
+unspecified. It is never detected from the text and never read from the process or OS culture (a test switches
+the culture to prove it). It reaches HarfBuzz through the item, where it selects localised glyph forms.
+
+### Combining marks, emoji, supplementary characters
+
+All positions are UTF-16 indices; both halves of a surrogate pair carry the same script and font, so no
+boundary can fall inside a pair, and runs that would split one are refused. Tested: Arabic marks stay with their
+bases (and keep their GPOS offsets when shaped); an emoji that needs a fallback font produces boundaries exactly
+around its two code units; `emoji + VS16 + ZWJ + emoji` stays one item; supplementary characters before the
+text shift indices by two. Colour emoji *rendering* is out of scope — this is about boundaries.
+
+### Line breaking and shaping interact
+
+Itemisation does not depend on where lines break, which is why it can be computed once per text. Line breaking
+does depend on shaping: to decide whether a candidate line fits, the line breaker (LB-1) will take the candidate
+range, get its visual BidiRuns, itemise them and **shape the items to measure them** — then either accept the
+break or try a shorter range. Stages 2 to 5 of the pipeline therefore iterate; the itemiser and the BiDi result
+are the parts that stay fixed across iterations.
+
+## 5. Stage 5: shaping
 
 Namespace `Reporting.Text.Shaping` holds the neutral contracts; `Reporting.Text.HarfBuzz` is the one
 implementation. No HarfBuzz type, and no native handle, appears in any public API (a test enforces it).
@@ -168,7 +301,7 @@ implementation. No HarfBuzz type, and no native handle, appears in any public AP
 BidiRun                       a DIRECTION boundary on one line (from GetVisualRuns)
    │
    ▼
-itemised shaping run          one direction AND one script AND one font      ← itemisation: NOT BUILT YET
+ShapingItem                   one direction AND one script AND one language AND one font   (section 4)
    │
    ▼
 ITextShaper.Shape(ShapingRequest)
@@ -177,11 +310,11 @@ ITextShaper.Shape(ShapingRequest)
 ShapedRun                     glyphs in visual order + clusters + units
 ```
 
-**`BidiRun` ≠ necessarily a shaping run.** A BiDi run only says "these characters share a direction".
-A shaping run must additionally have one script and one font. Script itemisation and font fallback will
-split BiDi runs further (an Arabic run containing a character the font lacks becomes three shaping runs
-in two fonts). Until that exists, callers shape each `BidiRun` directly — `ShapingRequest.ForRun` — and
-the shaper reports the script it used, so the shortcut is visible rather than silent.
+**`BidiRun` ≠ `ShapingItem`.** A BiDi run only says "these characters share a direction". What the shaper
+gets is a `ShapingItem` produced by itemisation (§4), which additionally fixes script, language and the exact
+font - `item.ToShapingRequest(fontSize)` is the whole hand-over. `ShapingRequest.ForRun(bidiRun, ...)` remains
+for tests and tools that shape a run they already know to be homogeneous; production code goes through the
+itemiser.
 
 ### Input: `ShapingRequest`
 
@@ -321,15 +454,11 @@ points and must **reshape** otherwise. The flag is carried in the model for that
 | cluster level | explicit: monotone graphemes | stable cluster semantics, see above |
 | text flags | explicit: beginning / end of text when the range touches the ends of the string | correct contextual behaviour at text edges |
 | font scale | explicit: unitsPerEm | results in design units; no DPI |
-| **script** | explicit if supplied. **Otherwise inferred by HarfBuzz** from the first character of the run that has a specific script | The one permitted inference. It exists so text can be shaped before script itemisation is built. It uses *HarfBuzz's* Unicode data. Measured: with no script, or the wrong one, Arabic is **not joined at all**. |
+| **script** | explicit: **supplied by itemisation** from the pinned Unicode Script data (§4). If a caller passes no script, HarfBuzz infers one from its own Unicode data - a fallback kept for tools and tests, not used by the production path | Measured: with no script, or the wrong one, Arabic is **not joined at all**. Supplying it removes the last dependency on HarfBuzz's Unicode data for *choosing* the shaping engine. |
 
-`Language.Default` and every other locale-derived default are never used. **Script and language are
-currently supplied by the caller of `ITextShaper` (or, for script, inferred) only because the itemiser does
-not exist yet — this is temporary.** The intended owner is itemisation: it will split each `BidiRun` by
-script and font and pass an explicit script for every shaping run, and language will come from the report
-(a component or report-level language setting). A `BidiRun` remains a direction boundary only; it is not
-guaranteed to be a final shaping run.
-
+`Language.Default` and every other locale-derived default are never used. Script and language reach the shaper
+through the `ShapingItem`: the script from itemisation, the language from `ItemizationContext.Language` (the
+report / text style; `"und"` when unspecified). A `BidiRun` is a direction boundary only and is not a shaping run.
 
 ### Resource ownership and thread-safety model
 
@@ -397,7 +526,7 @@ library's pin. Without the package, the first shaping call on Linux fails with `
 actually loaded; applications should log it at start-up and may compare it with
 `HarfBuzzTextShaper.ExpectedNativeVersion`. Nothing has been run on Linux or macOS yet.
 
-## 5. Determinism boundary
+## 6. Determinism boundary
 
 Our BiDi implementation is pinned to **Unicode 18.0.0** (tables generated from the Unicode Character
 Database and compiled in). **HarfBuzz contains its own Unicode-property implementation**, compiled into the
@@ -428,9 +557,16 @@ What is reproducible, and under which condition:
 
 We do **not** claim that text layout is stable across arbitrary HarfBuzz or font upgrades. Therefore:
 
-> Deterministic shaping for a released engine depends on pinning three things: **our Unicode tables**,
-> **the HarfBuzz version**, and **the font bytes / font version**. Changing any of them is a deliberate,
-> reviewed change that regenerates the golden shaping results — never a transitive update.
+> A released layout result depends on exactly these, all of which a release pins or the caller states
+> explicitly: **pinned BiDi Unicode data** · **pinned script-property data** (both Unicode 18.0.0) · **pinned font
+> bytes** (identified by content hash) · **the explicit fallback order** of the font list · **the pinned HarfBuzz
+> version**. Changing any of them is a deliberate, reviewed change that regenerates the golden shaping results -
+> never a transitive update. No machine-specific font, no system fallback, no OS culture and no runtime Unicode
+> table can silently take part.
+
+Since ITEM-1 the script of every shaped run comes from our pinned data, so HarfBuzz's own Unicode data no longer
+decides which shaping engine runs; it still governs mirroring, composition/decomposition and mark reordering
+*inside* shaping, as listed above.
 
 **Two versions, not one.** The NuGet package version is not the engine version, and neither is inferred
 from the other:
@@ -456,18 +592,29 @@ Other findings:
 Fonts supplied by customers are outside our pin by nature: the same report with a different font file is a
 different document. `FontFace.Id` (a content hash) makes that visible instead of silent.
 
-## 6. Unicode data (BiDi)
+## 7. Unicode data
 
-Unicode **18.0.0**, generated from the Unicode Character Database and committed; nothing is read from the
-.NET runtime or the operating system. Details, licence and update procedure: [unicode/README.md](../unicode/README.md).
+Unicode **18.0.0**, one version for everything we own, generated from the Unicode Character Database and
+committed; nothing is read from the .NET runtime or the operating system.
 
-## 7. Tests
+| Used by | Properties | Source files | Generator → generated table |
+|---|---|---|---|
+| BiDi | Bidi_Class, Bidi_Paired_Bracket(+Type) | `DerivedBidiClass.txt`, `BidiBrackets.txt` | `GenerateBidiData.cs` → `Bidi/UnicodeBidiData.g.cs` |
+| Itemisation | Script; itemisation class from General_Category; paired brackets (shared with BiDi) | `Scripts.txt`, `PropertyValueAliases.txt`, `DerivedGeneralCategory.txt` | `GenerateScriptData.cs` → `Itemization/UnicodeScriptData.g.cs` |
+
+Every table is verified against its source file for all 1,114,112 code points. Details, licence and update
+procedure: [unicode/README.md](../unicode/README.md).
+
+## 8. Tests
 
 | Suite | What it establishes |
 |---|---|
 | `UnicodeConformanceTests` | Every case of `BidiTest.txt` (770,241) and `BidiCharacterTest.txt` (91,707) through the public API; levels **and** visual order; prints executed / failed / skipped; fails if the parser reads implausibly few cases. |
 | `UnicodeBidiDataTests` | The generated table equals the Unicode files for all 1,114,112 code points and all brackets. |
 | `BidiResolverTests` | Readable behaviour the engine relies on, including what the Unicode files exclude by design: rule P1 (several paragraphs), line ranges, end-of-line whitespace, UTF-16 positions, argument validation. |
+| `UnicodeScriptDataTests`, `FontCoverageTests` | The script and itemisation-class tables equal the Unicode files for every code point; the managed `cmap` reader (formats 4 and 12, junk data, missing faces, no allocation per query). |
+| `TextItemizerTests` | The itemisation scenarios: Arabic, Latin, the mixed invoice line, punctuation and digits, marks, script switch, brackets, paragraph boundaries, font fallback (per word), emoji and supplementary characters, language, invariants, 3,000 random hostile strings (tiling, surrogates, marks), allocation sanity. Fonts are synthetic, built in code, so each test states exactly what its fonts cover. |
+| `ItemizationShapingTests` (HarfBuzz project) | Items go to the real shaper exactly as produced: script/language/font are used as given, no glyph 0, absolute clusters; fallback into the real font; and the `cmap` reader agrees with HarfBuzz for all code points of the real font. |
 | `ShapingTests` | Structural guarantees of shaping with the pinned font: Arabic joining (the same letter takes different glyphs), mark attachment, Latin, ligature and supplementary clusters, UTF-16 ranges with context, bidi mirroring, language, measurement, font metrics vs glyph bounds, validation. |
 | `BidiShapingIntegrationTests` | The real flow `Resolve → GetVisualRuns → shape each run` on the mixed invoice line; and, once, the mistake it prevents (the whole line as one RTL run). |
 | `GoldenShapingTests` | Seven exact results (glyph ids, advances, offsets, clusters, flags) as reviewable text files: tripwires for HarfBuzz, font and wrapper changes. Regenerate with `UPDATE_GOLDENS=1` and review the diff. |
@@ -483,12 +630,14 @@ made it fail.
 sources every control character and every Arabic word is built from numeric code points with a comment;
 the generated table is numeric; the only right-to-left literal is the one sentence quoted from the ticket.
 
-## 8. What this layer still needs (later tickets)
+## 9. What this layer still needs (later tickets)
 
 - **Line breaking (UAX #14)** — own managed implementation, same data approach as BiDi (LB-1). It will use
   `UnsafeToBreak` to decide between slicing a shaped run and reshaping.
-- **Itemisation**: splitting BiDi runs by script (UAX #24) and by font (fallback) before shaping, and
-  supplying `Script` explicitly — which removes the one inference the shaper is allowed today.
+- **Script_Extensions** for shared punctuation at the start of a paragraph or after unrelated script (§4).
 - **A font registry**: mapping the report's `fontFamily` / bold / italic to `FontFace` objects from registered
-  font files. Today a `FontFace` is simply constructed from bytes.
-- **Glyph positioning and `DrawGlyphRun`** (RD-1, LAY-1): design units → points → page coordinates.
+  font files, producing the ordered font list that itemisation consumes (ADR-012) - and, probably, a pinned
+  product-supplied default fallback set. Today a `FontFace` is simply constructed from bytes.
+- **Glyph positioning** (LAY-1): the production `ShapedRun → DrawGlyphRun` transformation - design units →
+  points, Y up → Y down, pen-walking done once, `FontFace.Id` → `FontResourceId`. The target contract exists
+  (`Reporting.Rendering`, RD-1, ADR-011) and keeps the cluster contract unchanged.

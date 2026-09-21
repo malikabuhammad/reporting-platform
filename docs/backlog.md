@@ -16,7 +16,7 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 → LAY-1 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LB-1 → LAY-1 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
@@ -94,7 +94,7 @@ Unicode 18.0.0. Conformance: `BidiTest.txt` 770,241 / 770,241 and `BidiCharacter
 
 Outcome: neutral contracts in `Reporting.Text` (`Reporting.Text.Shaping`: `ITextShaper`, `ShapingRequest`,
 `ShapedRun`, `ShapedGlyph`, `FontFace`, `FontMetrics`, `GlyphBounds`) and the implementation
-`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §4-5.
+`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §5-6.
 Managed binding HarfBuzzSharp **14.2.1.201**, pinned exactly; native engine HarfBuzz **14.2.1** — two
 versions, checked independently. What later tickets should know:
 
@@ -114,9 +114,26 @@ versions, checked independently. What later tickets should know:
   `HarfBuzzSharp.NativeAssets.Linux [14.2.1.201]` itself.** This is an acceptance criterion for CLI-1 and for
   the report server. Nothing has been run on Linux or macOS yet.
 
+### ITEM-1 — Itemisation: BidiRun → shaping items ✅ done (2026-09-20)
+
+Outcome: `Reporting.Text.Itemization` (`TextItemizer`, `ItemizationContext`, `ShapingItem`), `FontFace.Supports`
+(managed `cmap` reader), pinned Script data, [ADR-012](adr/ADR-012-itemisation-script-data-coverage-and-fallback.md);
+described in [text-layout.md](text-layout.md) §4. What later tickets must know:
+
+- **A `BidiRun` is not a shaping run.** Production code shapes `ShapingItem`s: `item.ToShapingRequest(fontSize)`.
+- One `TextItemizer` per text; `Itemize(run)` for every BidiRun of every line; items come in LOGICAL order and
+  tile the run exactly. Inside a right-to-left run the positioned items go right to left (LAY-1).
+- Fonts come **only** from the caller's ordered list; no OS fallback. Uncovered characters become glyph 0.
+- Font choice is per word, so a fallback never splits a joined Arabic word when one font can draw it.
+- Language is an input (`"und"` by default); the report schema has no language property yet - SCH work.
+- Not done: Script_Extensions; a font registry (family/style → `FontFace`); a product default fallback set.
+- Side effect: generated Unicode tables are now `static readonly` arrays; the previous `ReadOnlySpan` properties
+  allocated on every access in Debug builds (measured), including in BiDi resolution.
+
 ### LB-1 — Line-break opportunities (UAX #14) *(outline — needed for wrapping, after M1)*
 
-Own managed implementation in `Reporting.Text`, same approach as BIDI-1: `LineBreak.txt` (plus the East Asian
+Own managed implementation in `Reporting.Text`, same approach as BIDI-1 and ITEM-1. It will measure candidate
+lines by taking their visual BidiRuns, itemising them (`TextItemizer`) and shaping the items. Data: `LineBreak.txt` (plus the East Asian
 width / emoji data the rules need) added to `unicode/`, generated table, all of `LineBreakTest.txt` as the
 acceptance test. Breaks are found in logical order;
 candidate lines are measured by shaping; `unsafe-to-break` decides between slicing a shaped run and
@@ -136,7 +153,11 @@ Arabic-Indic digit substitution, justification/kashida.
 - **Scope:** `Reporting.Layout` + `Reporting.Core` (or `Reporting.Engine`, see architecture.md §4.2).
   One output page per page definition. For each text component: shape via TXT-2, apply horizontal
   alignment (logical → physical using direction), convert mm → pt in one place, position the
-  baseline from font metrics, clip to the component box, emit `DrawGlyphRun` commands. `text` is
+  baseline from font metrics, emit `DrawGlyphRun` commands - i.e. the production `ShapedRun -> DrawGlyphRun`
+  transformation (scale design units to points, flip Y, walk the pen once, `FontResourceId.Parse(font.Id)`; the
+  test helper in `ShapingToRenderingTransferTests` shows the contract, not the implementation). Clipping to the
+  component box needs a clip command that does not exist yet: either add it here or leave overflow visible and
+  say so. Decide where font bytes travel (ADR-011, open question 1). `text` is
   plain text and is drawn exactly as written (braces included).
 - **Out of Scope:** Wrapping, growing, expressions, data, bands, real pagination, margins unless
   SCH-3 has landed.
@@ -153,28 +174,27 @@ Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, 
 
 ## EPIC 7 — RenderedDocument
 
-### RD-1 — RenderedDocument model (minimal)
+### RD-1 — RenderedDocument model (minimal) ✅ done (2026-09-20)
 
-- **Goal:** The exporter-neutral output contract exists, in its own dependency-free project.
-- **Scope:** New `src/Reporting.Rendering` + tests. `RenderedDocument`, `RenderedPage` (size),
-  font resource (identified by `FontFace.Id` from `Reporting.Text` - or an equal, independently defined
-  content hash if `Reporting.Rendering` is to stay free of references; decide in this ticket - plus the font
-  program bytes), `DrawGlyphRun` exactly as
-  specified in ADR-010 §1 (font ref, size, colour, baseline origin, glyphs with positions, the run's
-  original text, per-glyph clusters, bidi level, logical index), `DrawRectangle` and `ClipArea` only if LAY-1 needs
-  them. Fix and document the coordinate system and unit (proposal: points, top-left origin).
-  Update rendering-pipeline.md from "proposed" to "decided" where applicable.
-- **Out of Scope:** `DrawImage`, `DrawLine`, `DrawPath` (added by the tickets that first need them),
-  serialization of the document, semantic annotations.
-- **Acceptance Criteria:** Project references nothing but the BCL. A document can be constructed in
-  a test by hand. No type in the model mentions PDF, schema components or expressions.
-- **Tests:** Construction/invariants (e.g. a command cannot reference a font resource that is not
-  in the document); dependency test (no project/package references).
-- **Dependencies:** TXT-1 ✅ (the spike drove three PDF backends from this shape; see `Neutral.cs`).
+Outcome: `src/Reporting.Rendering` (a leaf: references nothing) and [ADR-011](adr/ADR-011-rendered-document-contract.md);
+described in [rendering-pipeline.md](rendering-pipeline.md) §6. What later tickets must honour:
+
+- **Unit: points, top-left origin, Y down, `double`.** Millimetres are converted once, in layout
+  (`RenderUnits.FromMillimetres`).
+- **`DrawGlyphRun` holds FINAL glyph positions** relative to the run's baseline origin. No advances or offsets
+  exist in the rendered model; exporters add the origin and draw.
+- **Clusters are unchanged from TXT-2**: absolute UTF-16 indices into the original logical string, which the run
+  references (shared, never copied, never reordered). Enforced at construction.
+- **Font identity is `FontResourceId`** = `sha256:<font file hash>#<face index>`, textually equal to `FontFace.Id`
+  (`FontResourceId.Parse(fontFace.Id)`); exporters must verify resolved bytes with `Matches`.
+- **Open, for LAY-1 / PDF-1 to settle:** where the font BYTES come from at export time (document resource table
+  vs. a font source passed to the exporter). The model carries identities only.
+- Commands today: `DrawGlyphRun`, `DrawLine`, `DrawRectangle`. `ClipArea` was not needed yet and was not added.
+- It is an in-memory contract: no serializer, no version. A wire format for a remote viewer is RD-3.
 
 ### RD-2 — Remaining primitive commands *(outline)*
 
-`DrawLine`, `DrawRectangle` (fill/stroke), `DrawImage`, `DrawPath`, scoped `ClipArea`, each added
+`DrawImage`, `DrawPath`, scoped `ClipArea` (`DrawLine` and `DrawRectangle` exist since RD-1), each added
 with the first layout feature that emits it and the PDF support that draws it.
 
 ### RD-3 — RenderedDocument serialization for viewers *(outline)*

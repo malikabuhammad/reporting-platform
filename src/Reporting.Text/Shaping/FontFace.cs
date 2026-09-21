@@ -14,6 +14,7 @@ namespace Reporting.Text.Shaping;
 public sealed class FontFace : IEquatable<FontFace>
 {
     private readonly byte[] _data;
+    private readonly Lazy<FontCoverage> _coverage;
 
     /// <param name="data">The complete font file (TrueType/OpenType, or a collection). The bytes are copied.</param>
     /// <param name="faceIndex">Index of the face inside a font collection (.ttc); 0 for an ordinary font file.</param>
@@ -24,6 +25,7 @@ public sealed class FontFace : IEquatable<FontFace>
 
         _data = data.ToArray();
         FaceIndex = faceIndex;
+        _coverage = new Lazy<FontCoverage>(() => FontCoverage.Read(_data, FaceIndex), LazyThreadSafetyMode.ExecutionAndPublication);
         Id = $"sha256:{Convert.ToHexStringLower(SHA256.HashData(_data))}#{faceIndex}";
     }
 
@@ -38,6 +40,14 @@ public sealed class FontFace : IEquatable<FontFace>
 
     /// <summary>The font file. Read-only by contract: nothing may write through this memory.</summary>
     public ReadOnlyMemory<byte> Data => _data;
+
+    /// <summary>
+    /// True if this face has a glyph (other than glyph 0, the "missing glyph") for the Unicode code point, according
+    /// to the font's own character map. This is what itemisation uses to choose a font for a character BEFORE
+    /// shaping; nothing is shaped and nothing native is involved. The character map is parsed once, on first use,
+    /// and cached on this object; a query is a binary search and allocates nothing.
+    /// </summary>
+    public bool Supports(int codePoint) => (uint)codePoint <= 0x10FFFF && _coverage.Value.Contains(codePoint);
 
     public bool Equals(FontFace? other) => other is not null && Id == other.Id;
 

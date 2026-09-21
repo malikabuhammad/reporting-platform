@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!--
+    Reporting.Rendering itself references nothing. The TESTS also reference Reporting.Text (neutral contracts only -
+    no HarfBuzz, no fonts, no native code) to prove that what shaping produces can cross into the rendered model
+    without loss: the cluster contract, and the agreement of the two independently defined font identities.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reporting.Rendering\Reporting.Rendering.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Text\Reporting.Text.csproj" />
+  </ItemGroup>
+
+</Project>

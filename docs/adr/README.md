@@ -16,3 +16,5 @@ old one `Superseded by ADR-NNN`.
 | [008](ADR-008-no-infrastructure-in-core-models.md) | Infrastructure libraries must not leak into core domain models | Accepted |
 | [009](ADR-009-geometry-in-millimetres.md) | Report geometry is stored in millimetres, font sizes in points | Accepted |
 | [010](ADR-010-text-stack-and-glyph-run-boundary.md) | Text crosses the exporter boundary as engine-shaped glyph runs; HarfBuzz shapes, Skia writes the first PDFs; PDFsharp and QuestPDF rejected | Accepted |
+| [011](ADR-011-rendered-document-contract.md) | The RenderedDocument contract: points (top-left, Y down), final glyph positions, content-derived font identity, shared logical source text; immutable, in-memory only | Accepted |
+| [012](ADR-012-itemisation-script-data-coverage-and-fallback.md) | Itemisation: pinned Unicode script data, font coverage read from `cmap` in managed code, explicit ordered font list - no OS font fallback | Accepted |

@@ -407,7 +407,7 @@ public class BidiResolverTests
         var result = BidiResolver.Resolve(text, Auto);
 
         Assert.Equal(
-            [new BidiParagraph(0, 4, 0), new BidiParagraph(4, 6, 1), new BidiParagraph(10, 3, 0)],
+            [new BidiParagraph(0, 4, 0) { SeparatorLength = 1 }, new BidiParagraph(4, 6, 1) { SeparatorLength = 1 }, new BidiParagraph(10, 3, 0)],
             result.Paragraphs);
         Assert.Equal("0000" + "111111" + "000", string.Concat(result.Levels.ToArray()));
         Assert.Equal(1, result.GetParagraphAt(4).Level);
@@ -428,13 +428,42 @@ public class BidiResolverTests
     {
         var result = BidiResolver.Resolve("ab\r\ncd", Ltr);
 
-        Assert.Equal([new BidiParagraph(0, 4, 0), new BidiParagraph(4, 2, 0)], result.Paragraphs);
+        Assert.Equal([new BidiParagraph(0, 4, 0) { SeparatorLength = 2 }, new BidiParagraph(4, 2, 0)], result.Paragraphs);
     }
 
     [Fact]
     public void A_trailing_separator_does_not_create_an_empty_paragraph()
     {
-        Assert.Single(BidiResolver.Resolve("abc\n", Ltr).Paragraphs);
+        var paragraph = Assert.Single(BidiResolver.Resolve("abc\n", Ltr).Paragraphs);
+
+        Assert.Equal(1, paragraph.SeparatorLength);
+    }
+
+    [Fact]
+    public void Every_paragraph_separator_is_reported_with_its_utf16_length()
+    {
+        // Every character of Bidi_Class B in the pinned data - not a hand-made list - ends a paragraph, and the paragraph
+        // says how long its separator is, so that layout can draw the content without the separator (a font has no glyph
+        // for most of them). The pair before the separator shifts UTF-16 indices by one extra unit.
+        var separators = Enumerable.Range(0, 0x110000).Where(cp => UnicodeBidiData.GetBidiClass(cp) == BidiClass.B).ToList();
+        Assert.Equal([0x0A, 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029], separators);
+
+        foreach (var separator in separators)
+        {
+            var text = "a" + MathBoldA + U(separator) + "b"; // a 0, pair 1-2, separator 3, b 4
+
+            var result = BidiResolver.Resolve(text, Rtl);
+
+            Assert.Equal([new BidiParagraph(0, 4, 1) { SeparatorLength = 1 }, new BidiParagraph(4, 1, 1)], result.Paragraphs);
+        }
+
+        Assert.Equal(2, BidiResolver.Resolve("a\r\n", Ltr).Paragraphs[0].SeparatorLength);   // CR LF: one separator of two units
+        Assert.Equal(0, BidiResolver.Resolve("abc", Ltr).Paragraphs[0].SeparatorLength);     // no separator at the end
+        Assert.Equal(0, BidiResolver.Resolve("", Ltr).Paragraphs[0].SeparatorLength);        // the empty text is one empty paragraph
+
+        // U+2028 LINE SEPARATOR is whitespace to BiDi, not a paragraph separator: breaking a line there is not BiDi's job.
+        var withLineSeparator = Assert.Single(BidiResolver.Resolve("a" + U(0x2028) + "b", Ltr).Paragraphs);
+        Assert.Equal(0, withLineSeparator.SeparatorLength);
     }
 
     // ------------------------------------------------------------------ lines (L1, L2 are per line)

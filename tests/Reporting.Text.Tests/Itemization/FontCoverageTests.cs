@@ -96,16 +96,24 @@ public class FontCoverageTests
         var font = Create(CmapFormat.Format12, 9, (0x20, 0x7E), (0x600, 0x6FF));
         font.Supports('A'); // first use parses
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var hits = 0;
-        for (var i = 0; i < 100_000; i++)
+        // The best of three passes. Under the whole solution's parallel test run the RUNTIME occasionally allocates a few
+        // KB on this thread while tiered compilation promotes hot methods (measured: 3-6 KB in about one full run in four;
+        // never with these tests alone, never with DOTNET_TieredCompilation=0). That happens once; an allocation per query
+        // would be in every pass - at least 2.4 MB per 100,000 queries.
+        var allocated = long.MaxValue;
+        for (var pass = 0; pass < 3; pass++)
         {
-            if (font.Supports(0x20 + i % 0x700)) hits++;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var hits = 0;
+            for (var i = 0; i < 100_000; i++)
+            {
+                if (font.Supports(0x20 + i % 0x700)) hits++;
+            }
+
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.True(hits > 0);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.True(hits > 0);
         Assert.True(allocated < 1_000, $"{allocated} bytes allocated by 100,000 coverage queries: the font is being re-parsed or something allocates per query");
     }
 }

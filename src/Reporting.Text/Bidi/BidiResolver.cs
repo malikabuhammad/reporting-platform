@@ -106,7 +106,7 @@ public static class BidiResolver
                 if (_original[k] != B) continue;
                 var end = k + 1;
                 if (end < _count && CodePointAt(k) == 0x0D && CodePointAt(end) == 0x0A) end++;
-                paragraphs.Add(ResolveParagraph(start, end, direction));
+                paragraphs.Add(ResolveParagraph(start, end, direction) with { SeparatorLength = Utf16Index(end) - Utf16Index(k) });
                 start = end;
                 k = end - 1;
             }
@@ -692,10 +692,11 @@ public static class BidiResolver
 
         private BidiParagraph ToParagraph(int start, int end, byte level)
         {
-            var from = _utf16Offsets is null ? start : _utf16Offsets[start];
-            var to = _utf16Offsets is null ? end : _utf16Offsets[end];
-            return new BidiParagraph(from, to - from, level);
+            var from = Utf16Index(start);
+            return new BidiParagraph(from, Utf16Index(end) - from, level);
         }
+
+        private int Utf16Index(int codePointIndex) => _utf16Offsets is null ? codePointIndex : _utf16Offsets[codePointIndex];
 
         /// <summary>Both code units of a surrogate pair get the value of their code point.</summary>
         private byte[] ToUtf16(byte[] perCodePoint)

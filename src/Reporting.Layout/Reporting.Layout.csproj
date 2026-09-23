@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The layout engine. Today (LAY-1): static layout of ONE caller-selected line of text - BiDi visual runs,
+    itemisation, shaping through the neutral ITextShaper, glyph positioning - into DrawGlyphRun commands of the
+    rendered model. No line breaking, no pages, no report definition yet.
+
+    It references the text layer (Reporting.Text) and the output contract (Reporting.Rendering) and nothing else:
+    no shaping, font or PDF library, no package, and not the report schema - the report engine that reads a
+    ReportDefinition is a later ticket and will sit above this project. The shaper is handed in by the host;
+    which backend it is (HarfBuzz) is the composition root's decision, invisible here.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reporting.Text\Reporting.Text.csproj" />
+    <ProjectReference Include="..\Reporting.Rendering\Reporting.Rendering.csproj" />
+  </ItemGroup>
+
+</Project>

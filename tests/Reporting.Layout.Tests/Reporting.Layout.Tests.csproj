@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <!--
+    Layout is tested with a FAKE shaper (Support/FakeShaper.cs): exact numbers, no font file, no native code. One test
+    class (TextPipelineIntegrationTests) runs the real pipeline end to end with HarfBuzz and the pinned font. For that,
+    this test project - an executable, i.e. a deployment unit - references the HarfBuzz implementation and supplies the
+    Linux native library itself, at the binding's exact version (docs/text-layout.md, "Deployment"). Reporting.Layout
+    itself references no shaping library; LayoutBoundaryTests checks both facts.
+  -->
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="[14.2.1.201]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reporting.Layout\Reporting.Layout.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Text.HarfBuzz\Reporting.Text.HarfBuzz.csproj" />
+  </ItemGroup>
+
+  <!-- Synthetic fonts with exact coverage, shared with the text tests (one definition, linked). -->
+  <ItemGroup>
+    <Compile Include="..\Reporting.Text.Tests\Support\SyntheticFont.cs" Link="Support\SyntheticFont.cs" />
+  </ItemGroup>
+
+  <!-- The pinned real font, for the integration tests (see tests/assets/fonts/README.md). -->
+  <ItemGroup>
+    <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

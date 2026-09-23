@@ -3,8 +3,9 @@
 How a string from a report becomes positioned glyphs. This document is the map of the text layer;
 the decision record behind it is [ADR-010](adr/ADR-010-text-stack-and-glyph-run-boundary.md).
 
-Status: **implemented** - paragraph BiDi resolution and per-line run ordering (BIDI-1), itemisation (ITEM-1)
-and shaping of one item (TXT-2). **Planned** - line breaking (LB-1) and glyph positioning (LAY-1).
+Status: **implemented** - paragraph BiDi resolution and per-line run ordering (BIDI-1), itemisation (ITEM-1),
+shaping of one item (TXT-2) and static layout of one caller-selected line into `DrawGlyphRun`s (LAY-1).
+**Planned** - line breaking (LB-1). **There is no line breaking yet: nothing decides where a line ends.**
 
 ## 1. The stages, and who owns each
 
@@ -16,7 +17,7 @@ Text (logical order, never modified)
   │   → one embedding level per character
   ▼
 2. Logical line range             UAX #14 opportunities + measured widths                  ⏳ LB-1
-  │   → [start, length) in LOGICAL order
+  │   → [start, length) in LOGICAL order                                                       (today: the CALLER chooses it)
   ▼
 3. Visual BidiRuns of the line    UAX #9  L1(4), L2                                        ✅ Reporting.Text
   │   → directional runs, left to right as they appear on the page
@@ -29,8 +30,8 @@ Text (logical order, never modified)
   │                                                                                           + Reporting.Text.HarfBuzz
   │   → glyph ids, advances, offsets, clusters (UAX #9 L3 and L4 happen here)
   ▼
-6. Glyph positioning              place shaped items; alignment; baseline                  ⏳ LAY-1
-      → DrawGlyphRun commands in the RenderedDocument
+6. Glyph positioning              place shaped items; line box; alignment; baseline        ✅ Reporting.Layout
+      → DrawGlyphRun commands in the RenderedDocument                                         (section 6)
 ```
 
 Stages 2 to 5 **iterate**: to know whether a candidate line fits, the line breaker must itemise and shape it
@@ -86,7 +87,7 @@ result.GetLineLevels(lineStart, lineLength, destination);                    // 
 | `ParagraphDirection` | `LeftToRight`, `RightToLeft` (the caller decides: UAX #9 HL1), or `Auto` (rules P2/P3: first strong character; LTR if none). The report schema's `direction` maps to the first two. |
 | `BidiResolver` | `Resolve(string, ParagraphDirection)`. Static, stateless, thread-safe. Also `UnicodeVersion` and `MaxDepth`. |
 | `BidiResult` | Immutable. Levels + paragraphs + the per-line helpers. Safe to cache and share between threads. |
-| `BidiParagraph` | `Start`, `Length`, `Level`, `IsRightToLeft`. The separator that ends a paragraph belongs to it; CR LF stays together. |
+| `BidiParagraph` | `Start`, `Length`, `Level`, `IsRightToLeft`. The separator that ends a paragraph belongs to it; CR LF stays together. `SeparatorLength` (0, 1, or 2 for CR LF) says how long that separator is, so that layout can leave it out of shaping (§6). |
 | `BidiRun` | `Start`, `Length`, `Level`, `IsRightToLeft`. Always a **logical** range of `Text`. |
 
 How the next stages use it:
@@ -403,8 +404,9 @@ HarfBuzz font     scale is set to unitsPerEm  →  HarfBuzz reports 471, unchang
 ShapedGlyph       AdvanceX = 471                                       integer, lossless, size-independent
 ShapedRun         Scale = FontSize / UnitsPerEm = 12 / 1000 = 0.012
                   471 × 0.012 = 5.652 pt
-layout (later)    points → millimetres (× 25.4 / 72) for report geometry (ADR-009); PDF points = points;
-                  device pixels = points × dpi / 72, in a viewer only
+layout            stays in points: the rendered model is points (ADR-011), and LAY-1 takes its geometry in points.
+                  Report geometry arrives in millimetres (ADR-009) and will be converted once, by the report
+                  layout above LAY-1 (× 72 / 25.4). Device pixels = points × dpi / 72, in a viewer only
 ```
 
 Shaping never sees pixels or DPI. Font size does not influence which glyphs are chosen (no hinting, no
@@ -431,8 +433,8 @@ Amiri at 12 pt: ascender 13.488 pt, descender 7.608 pt, line gap 0 → default l
 
 **Line height is never "the tallest glyph on the line".** A line of `aaa` and a line of `Ajg` in the same
 font have the same height; computing it from glyph bounds makes lines jitter with their content and
-breaks baseline alignment across columns. When a line mixes fonts or sizes, layout will take the maximum
-*ascender* and maximum *descender* of the fonts involved — still font metrics, still not ink.
+breaks baseline alignment across columns. When a line mixes fonts, layout takes the maximum ascender, descender and
+line gap of the fonts on it, the style's primary font always included (§6) — still font metrics, still not ink.
 
 Shaped width ≠ sum of the glyphs' nominal widths (contextual forms, kerning): text cannot be measured
 without shaping it.
@@ -526,7 +528,180 @@ library's pin. Without the package, the first shaping call on Linux fails with `
 actually loaded; applications should log it at start-up and may compare it with
 `HarfBuzzTextShaper.ExpectedNativeVersion`. Nothing has been run on Linux or macOS yet.
 
-## 6. Determinism boundary
+## 6. Stage 6: static line layout (LAY-1)
+
+> **LAY-1 lays out ONE line whose range the caller has already chosen. It does not perform line breaking.** Nothing in
+> the engine yet decides where a line ends - not the width of a box, not a word boundary. That is line breaking,
+> ticket LB-1, the next ticket. Until then a caller that has more text than fits on a line has no way to wrap it, and
+> that is deliberate: a "shape words until the width is full" loop here would be an undocumented line breaker that
+> LB-1 would have to replace. (A range may *end* with a hard break; it may not contain one - see "Separators".)
+
+`Reporting.Layout` references `Reporting.Text` and `Reporting.Rendering` only - no shaping library, no report schema
+(the report engine that reads a `ReportDefinition` is a later ticket and sits above this). One class does the work:
+
+```csharp
+var layout = new LineLayout(shaper);                                   // any ITextShaper; HarfBuzzTextShaper in production
+var style  = new LineStyle(new ItemizationContext([primary, fallback], language: "ar"),
+                           fontSize: 12, ParagraphDirection.RightToLeft, LineAlignment.Right);
+
+LaidOutLine line = layout.LayoutLine(text, start, length, style, new LineArea(left: 56.7, top: 56.7, width: 481.9));
+
+line.GlyphRuns                                  // ImmutableArray<DrawGlyphRun>: page order, final positions - what goes on a RenderedPage
+line.Left, line.Right, line.Width               // where the content is, points
+line.Top, line.Ascent, line.Baseline, line.Descent, line.Bottom, line.Height, line.LineGap
+line.Overflows, line.Overflow                   // wider than the area? by how many points?
+line.SourceStart, line.SourceLength, line.SeparatorLength, line.ContentLength, line.IsRightToLeft
+```
+
+Everything the caller gives and gets is in **points**, page coordinates, Y down. Style and geometry are separate
+inputs: the fonts, size, base direction, alignment and colour describe the text; the `LineArea` says where it goes.
+`LaidOutLine` is a layout-layer result: the rendered model receives only the glyph runs, never the intermediate
+numbers. The class holds no state, so one instance may be used from several threads provided the shaper allows
+concurrent calls (the `ITextShaper` contract asks for it; `HarfBuzzTextShaper` provides it).
+
+### What one call does
+
+```text
+1. BidiResolver.Resolve(text, style.Direction)           the WHOLE text: BiDi looks at context outside the line
+2. the paragraph the range lies in                        the range must not cross a paragraph separator (else: refused)
+3. the range without its trailing hard break              structure, not text to draw (see below); a break inside: refused
+4. bidi.GetVisualRuns(start, length)                      the line's directional runs, LEFT TO RIGHT as on the page
+5. for each run: itemizer.Itemize(run)                    ShapingItems in LOGICAL order (script / font / language)
+6. for each item: shaper.Shape(item.ToShapingRequest(size))
+7. line box from the participating fonts' metrics; alignment inside the area; the pen walked once along the line
+8. one DrawGlyphRun per shaped item, at (pen x, baseline), glyphs at final positions
+```
+
+Each call resolves BiDi and itemises the whole text. A caller laying out many lines of one text repeats that work;
+LB-1, the first such caller, will hoist the per-text analysis. Measured with the ticket's strings it is microseconds.
+
+### Order on a line
+
+Page order comes from `GetVisualRuns` (UAX #9 L2); it is **not** `SourceStart` order, and no string is ever reversed:
+
+```text
+for each BidiRun of the line, in VISUAL order (left to right):
+    items = itemizer.Itemize(run)            LOGICAL order inside the run
+    shape every item                         each ShapedRun's glyphs are in visual order already
+    right-to-left run: place its items in REVERSE - the first item in reading order is the RIGHTMOST one
+```
+
+Verified with the production APIs (`TextPipelineIntegrationTests`): `marhaba aalam` in a primary font that lacks AIN is
+one right-to-left BidiRun that itemisation splits into two items - `[0,6)` primary, `[6,10)` Amiri - in logical order;
+on the page the Amiri item is the left one. Sorting items by `Start` would draw the words the wrong way round.
+
+### The line box and the baseline
+
+Text is positioned on its **baseline**, never by the top-left of glyph bounds, and the line box is made of **font
+metrics**, never of the ink of the glyphs that happen to be present (§5, "Measurement"):
+
+```text
+Top ─────────────────────────  the top of the line box: LineArea.Top, given by the caller
+   ↓ Ascent                     the largest ascent among the participating fonts
+Baseline ────────────────────  Top + Ascent - every run of the line sits on it
+   ↓ Descent                    the largest descent among the participating fonts
+Bottom ──────────────────────  Top + Height,  Height = Ascent + Descent
+
+LineGap                         the largest line gap among the participating fonts, reported separately: the
+                                recommended extra space BELOW this line before the next. Not part of the line box.
+```
+
+**Participating fonts** are the style's primary font - always, so that an empty line has a height and the box never
+shrinks below the font the text is set in - plus every font a run on the line actually uses. A fallback font that is
+taller than the primary makes the whole line taller, not just its own run; a fallback that is not used on this line
+takes no part. A line therefore never invents a baseline per run. The caller who stacks lines (LB-1, page layout) puts
+the next line's top at `Bottom + LineGap` - which for a single-font line equals `FontMetrics.DefaultLineHeight` at
+that size. Numbers: Amiri at 12 pt has ascent 13.488 pt, descent 7.608 pt, line gap 0; the synthetic test fonts
+9.6 / 2.4 / 0.
+
+`Top`, `Baseline`, `Ascent`, `Descent` and `Bottom` are the five vertical notions to keep apart; a component's top
+(a report concept) will be the caller's business, and glyph bounds (ink) are never used for positioning.
+
+### Units: one formula
+
+Shaping delivers integers in font design units (§5); the rendered model is points. LAY-1 owns the conversion, and
+there is one formula, used for glyph positions, advances and metrics alike:
+
+```text
+points = designUnits × FontSize / UnitsPerEm             (= designUnits × ShapedRun.Scale; FontMetrics.ToPoints)
+```
+
+No DPI, no pixels, no screen scale anywhere. `UnitConversionTests` prove it at eight sizes and with a 2048-unit em.
+
+### ShapedRun → DrawGlyphRun
+
+`GlyphRunConversion` is the production version of the transformation RD-1 sketched, done here once for every
+exporter and viewer (ADR-011: positions in a `RenderedDocument` are final):
+
+```text
+penX = 0, penY = 0                         integers, design units
+for each glyph in the ShapedRun's order:  (visual order; never re-sorted, never reversed by us)
+    X =  (penX + OffsetX) × Scale          points, relative to the run's origin
+    Y = -(penY + OffsetY) × Scale          Y down; a raised mark gets a negative Y; a zero is 0, never -0
+    Cluster unchanged                      absolute UTF-16 index into the same string instance
+    penX += AdvanceX;  penY += AdvanceY    the pen moves AFTER the glyph; marks (advance 0) do not move it
+```
+
+The run's origin is `(pen x on the line, Baseline)` and its `AdvanceWidth` moves the line's pen to the next run. The
+pen stays in integer design units and each glyph is scaled on its own, so rounding does not build up along a run.
+The font identity crosses by its text form (`FontResourceId.Parse(font.Id)`); no exporter repeats any of this.
+
+### Alignment and direction
+
+Alignment is **physical** - `Left`, `Center`, `Right` - inside the given width:
+
+```text
+Left = Area.Left + (Area.Width - Width) × { 0 | 0.5 | 1 }
+```
+
+Direction and alignment are separate properties. A right-to-left paragraph does **not** mean right alignment: an RTL
+line with the default `Left` alignment starts at the left edge, its glyphs still in right-to-left visual order. The
+report schema's logical `start` / `end` will be resolved to a physical value by the report layout above this
+(`start` = `Right` for an RTL style), not here. No justification, no distributed alignment.
+
+### Overflow
+
+When `Width > Area.Width` the line is laid out **at its real width** and says so: `Overflows` is true and `Overflow`
+is the excess in points. It is not wrapped (that is LB-1), not truncated, not scaled, not given an ellipsis, and not
+clipped - the rendered model has no clip command, and one is added only with the first feature that needs it and the
+exporter support that draws it (RD-2). The overflow goes where the alignment implies: right for `Left`, left for
+`Right`, both sides for `Center`.
+
+### Separators and control characters
+
+Structural characters must not be drawn as glyphs - a font has no glyph for them (measured with Amiri: LF, CR, TAB,
+NEL and U+001C all shape to glyph 0, a visible box 364 units wide). Two rules exist, stated in layout and not hidden
+in the shaper, and the source text is never edited to apply them:
+
+| Character(s) | In the range | LAY-1 |
+|---|---|---|
+| **Structural hard break**: a paragraph separator - Bidi_Class B: LF, CR, CR LF (one separator), NEL, U+2029, U+001C..U+001E - or U+2028 LINE SEPARATOR | at the **end**, once | **accepted, not drawn**: the units stay in the line's source range (`SeparatorLength`), no glyph run covers them; the same for a range that ends inside CR LF |
+| Structural hard break | anywhere else, or a second one before the end | **refused** (`ArgumentException`): the caller supplied more than one line |
+| TAB, U+0009 | anywhere in the content | **refused** (`NotSupportedException`, with the index): tab stops are not defined; deferred to a ticket of its own rather than invented |
+| every other character, including other controls (U+0001, VT, FF, DEL, ZWSP, ...) | anywhere | **shaped as it is** with whatever glyph the font has; never discarded silently. A complete control-character policy is deliberately not part of LAY-1 |
+
+U+2028 is the one hard break BiDi does not know: it is whitespace to UAX #9, so it lies *inside* a paragraph and
+`BidiParagraph.SeparatorLength` cannot report it; layout recognises the character itself. This is a minimal
+compatibility rule so that no glyph is ever produced for it - not UAX #14. LB-1 becomes the authoritative source of
+mandatory-break classification, and this rule then follows it.
+
+Indices are never renumbered: `"ABC\n" + arabic` laid out as `[4, 9)` gives clusters 8..4, exactly as in the string,
+and `"ABC" + U+2028 + "DEF"` laid out as `[4, 7)` gives clusters 4, 5, 6.
+
+### Fonts
+
+Fonts reach layout as the text pipeline's own objects: `ItemizationContext` = the ordered `FontFace` list (primary
+first, then fallbacks, ADR-012) plus the language. Nothing maps a family name to files yet - the caller has bytes -
+and no OS font is ever involved. The output names fonts by identity only (`FontResourceId`); the bytes stay with the
+`FontFace` the host owns. How font bytes reach an exporter is still ADR-011's open question.
+
+### What LAY-1 does not do
+
+Line breaking (LB-1) · anything about components, pages, margins or millimetres (the report layout above) · tab stops ·
+a control-character policy beyond the table · clipping · vertical alignment (text is set from the line top; the
+schema has none yet) · a language from the report (the caller passes one; `"und"` otherwise) · justification.
+
+## 7. Determinism boundary
 
 Our BiDi implementation is pinned to **Unicode 18.0.0** (tables generated from the Unicode Character
 Database and compiled in). **HarfBuzz contains its own Unicode-property implementation**, compiled into the
@@ -592,7 +767,7 @@ Other findings:
 Fonts supplied by customers are outside our pin by nature: the same report with a different font file is a
 different document. `FontFace.Id` (a content hash) makes that visible instead of silent.
 
-## 7. Unicode data
+## 8. Unicode data
 
 Unicode **18.0.0**, one version for everything we own, generated from the Unicode Character Database and
 committed; nothing is read from the .NET runtime or the operating system.
@@ -605,7 +780,7 @@ committed; nothing is read from the .NET runtime or the operating system.
 Every table is verified against its source file for all 1,114,112 code points. Details, licence and update
 procedure: [unicode/README.md](../unicode/README.md).
 
-## 8. Tests
+## 9. Tests
 
 | Suite | What it establishes |
 |---|---|
@@ -621,23 +796,38 @@ procedure: [unicode/README.md](../unicode/README.md).
 | `AbsoluteClusterTests` (+ `ShapedRunContractTests` in `Reporting.Text.Tests`) | The cluster contract: ranges that do not start at zero, ligature and base+marks at an offset, supplementary characters before and inside the range, refusal to split surrogate pairs; and the neutral model rejecting run-relative, scalar-based, out-of-range and non-monotonic clusters with no shaping library involved. |
 | `ResourceOwnershipTests`, `DeterminismBoundaryTests` | Disposal, results outliving the shaper, forced GCs, 16 threads on one shaper, 100,000-call leak/speed sanity; the binding version and the native engine version checked independently, the library bringing no native-asset package while the executable supplies the Linux one, HarfBuzz's own Unicode data (script, mirroring, composition, combining classes), no HarfBuzz type in any public API, project reference rules. |
 | `BidiRobustnessTests` | 20,000 random hostile strings (unbalanced controls, lone surrogates, separators anywhere): never throws; runs tile each line exactly; pairs never split; deterministic; a 60,000-character paragraph resolves quickly. |
+| `Reporting.Layout.Tests`: `LineLayoutTests`, `SourceRangeTests`, `UnitConversionTests` | Static line layout (§6) with a **fake shaper** - one glyph per code point, fixed advances and metrics - so every expected coordinate is exact and no native code runs: alignment × direction, overflow, the line box from metrics (primary and fallback fonts), page order in both paragraph directions, items inside an RTL run, the caller-selected range and absolute indices, every paragraph separator and U+2028 as a trailing hard break, ranges across paragraphs or with a break inside refused, TAB refused, other controls passed through, the unit formula at eight sizes and with a 2048-unit em, final positions from recorded HarfBuzz marks, repeatability. |
+| `TextPipelineIntegrationTests` (layout project) | The real pipeline end to end - BidiResolver, TextItemizer, HarfBuzz with the pinned Amiri and synthetic fallback fonts - on the ticket's three strings, Arabic marks, mixed fonts on one baseline, mixed items inside one RTL run (verified with the production APIs), an offset range, separators with a real font, and the runs going into a RenderedDocument that carries font identities only. |
 
 The conformance harness was checked by mutation when it was written: disabling N0, changing the bracket
 stack depth or `max_depth`, removing the isolate guard in X7, or dropping the NSM-after-bracket rule each
-made it fail.
+made it fail. The layout tests were checked the same way: not reversing an RTL run's items, a wrong alignment factor,
+drawing the separator, drawing a trailing U+2028, allowing a U+2028 inside the range, ignoring used or primary fonts
+in the line box, allowing a range across paragraphs, not flipping Y, dropping GPOS offsets, or a negative overflow
+each made a test fail.
+
+The two allocation tests (`FontCoverageTests`, `TextItemizerTests`) take the **best of three** measured passes. Under the
+whole solution's parallel test run, the runtime occasionally allocates a few KB on the test thread while tiered
+compilation promotes hot methods: measured, 3-6 KB in about one full run in four, never with the text tests alone
+(0 of 8 runs) and never with `DOTNET_TieredCompilation=0` (0 of 8). A real allocation per query or per character shows up
+in every pass (checked: 3.2 MB and 381 KB).
 
 **Source hygiene.** BiDi test code is where invisible and display-reordered characters hide. In these
 sources every control character and every Arabic word is built from numeric code points with a comment;
 the generated table is numeric; the only right-to-left literal is the one sentence quoted from the ticket.
 
-## 9. What this layer still needs (later tickets)
+## 10. What this layer still needs (later tickets)
 
 - **Line breaking (UAX #14)** — own managed implementation, same data approach as BiDi (LB-1). It will use
   `UnsafeToBreak` to decide between slicing a shaped run and reshaping.
 - **Script_Extensions** for shared punctuation at the start of a paragraph or after unrelated script (§4).
+- **Line breaking (LB-1) is the next ticket**: it chooses the ranges that `LineLayout.LayoutLine` then lays out, and
+  hoists the per-text BiDi and itemisation out of the per-line call.
+- **Report layout** (above LAY-1): `ReportDefinition` → lines → `RenderedDocument` - millimetres to points once,
+  logical `start`/`end` to physical alignment, one page per template, components in paint order.
 - **A font registry**: mapping the report's `fontFamily` / bold / italic to `FontFace` objects from registered
   font files, producing the ordered font list that itemisation consumes (ADR-012) - and, probably, a pinned
-  product-supplied default fallback set. Today a `FontFace` is simply constructed from bytes.
-- **Glyph positioning** (LAY-1): the production `ShapedRun → DrawGlyphRun` transformation - design units →
-  points, Y up → Y down, pen-walking done once, `FontFace.Id` → `FontResourceId`. The target contract exists
-  (`Reporting.Rendering`, RD-1, ADR-011) and keeps the cluster contract unchanged.
+  product-supplied default fallback set. Today a `FontFace` is simply constructed from bytes, and LAY-1 takes the
+  list as given.
+- **Tab stops and a control-character policy** (§6): TAB is refused, other controls are shaped as they are.
+- **Language and vertical alignment** from the report: the schema has neither yet (SCH work).

@@ -85,10 +85,12 @@ src/Reporting.Schema            ReportDefinition model, versioning, JSON (de)ser
 src/Reporting.Text              Unicode text algorithms (BiDi UAX #9, itemisation), font coverage, neutral shaping contracts
 src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the only project that sees HarfBuzzSharp
 src/Reporting.Rendering         the OUTPUT contract: RenderedDocument, pages, DrawGlyphRun / DrawLine / DrawRectangle
-tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests
+src/Reporting.Layout            static layout of one caller-selected line: BiDi runs -> items -> shaping -> DrawGlyphRuns (no line breaking, no pages yet)
+tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests, dependency rule
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
 tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
 tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + font identity transfer from shaping
+tests/Reporting.Layout.Tests    line layout with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; dependency rule
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
@@ -96,7 +98,10 @@ spikes/                         throw-away experiments (not in the solution)
 
 `Reporting.Schema`, `Reporting.Text` and `Reporting.Rendering` reference nothing but the .NET base class library
 and do not reference each other. `Reporting.Text.HarfBuzz` references `Reporting.Text` and the pinned managed HarfBuzzSharp binding only;
-platform-native asset packages belong to executables, never to a library. Empty placeholder projects
+platform-native asset packages belong to executables, never to a library. `Reporting.Layout` references exactly
+`Reporting.Text` and `Reporting.Rendering` - no package, no shaping library (it receives an `ITextShaper` from its
+host) and, until the report engine exists, not `Reporting.Schema`. Every one of these rules is checked by a test in
+the project's own test project. Empty placeholder projects
 were deliberately **not** created: an empty project documents nothing, but it does add build time,
 and it invites code to be put there "because the project exists". Each project below is created by
 the first ticket that has real code for it.
@@ -113,8 +118,8 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Expressions` | Tokenizer → parser → AST → safe evaluator | `Reporting.Data` (value model) | The expression language is testable in isolation, and cannot reach layout, I/O or hosts. |
 | `Reporting.Text` ✅ | Unicode text algorithms in pure managed code: BiDi resolution (UAX #9), itemisation (script / font / language, ADR-012), font coverage from `cmap`, and the shaping *interface* with its neutral types; line breaking (UAX #14) later. See [text-layout.md](text-layout.md). | nothing | Text algorithms are testable alone against Unicode's conformance suites, and the native shaping project can reference this small leaf instead of the whole layout engine. |
 | `Reporting.Rendering` ✅ | The `RenderedDocument` model: pages of `DrawGlyphRun` / `DrawLine` / `DrawRectangle` in points, font *identities* (`FontResourceId`) — **model only**, immutable, no serializer (ADR-011) | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
-| `Reporting.Layout` | Layout and pagination; drives the text pipeline | `Schema`, `Data`, `Expressions`, `Rendering`, `Text` | The engine depends on abstractions for fonts/shaping, never on a native library. |
-| `Reporting.Core` | The public entry point: definition + data → `RenderedDocument` | all of the above | Hosts get one small API instead of wiring five libraries. |
+| `Reporting.Layout` ✅ (first slice) | Layout and pagination; drives the text pipeline. Today: `LineLayout`, the static layout of one caller-selected line (LAY-1) | `Text`, `Rendering` today; `Schema`, `Data`, `Expressions` once the report layout and the later stages exist | The engine depends on abstractions for fonts/shaping, never on a native library. |
+| `Reporting.Core` | The public entry point: definition + data → `RenderedDocument` | all of the above | Hosts get one small API instead of wiring five libraries. *Not created yet - note 4.* |
 | `Reporting.Export.Pdf` | `RenderedDocument` → PDF bytes | `Reporting.Rendering` + a PDF library | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition` at all. |
 | `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Core`, `Export.Pdf` | The composition root: the only place where engine and infrastructure meet. |
 
@@ -150,6 +155,10 @@ Differences from the initially proposed structure, and why:
 4. **`Reporting.Core` naming concern.** In many codebases "Core" means the innermost layer that
    everything depends on; here it is the outermost engine layer that depends on everything. When the
    project is created, consider `Reporting.Engine`. Nothing depends on this decision today.
+   *LAY-1: not created, and `Reporting.Layout` was started without a reference to `Reporting.Schema`.* The first
+   layout slice is one line of text in points; it has no report to read and no entry point to offer. The report
+   layout (definition → lines → pages) is the ticket that decides whether it lives in `Reporting.Layout` with a
+   Schema reference, or in Core/Engine. Nothing outside this repository depends on the choice.
 5. **Test projects are created together with the project they test**, not in advance.
 
 ### 4.3 Dependency diagram (target)
@@ -189,6 +198,8 @@ Reporting.Text.Tests   ──► Reporting.Text   ──► (BCL only)
 Reporting.Rendering.Tests ──► Reporting.Rendering ──► (BCL only)      (the tests also reference Reporting.Text)
 Reporting.Text.HarfBuzz.Tests ──► Reporting.Text.HarfBuzz ──► Reporting.Text
                                           └──► HarfBuzzSharp [14.2.1.201], managed binding only, pinned exactly
+Reporting.Layout.Tests ──► Reporting.Layout ──► Reporting.Text, Reporting.Rendering        (no package, no Schema)
+                  └──► Reporting.Text.HarfBuzz (+ the Linux native assets)   for its end-to-end tests only
 (native assets are supplied by executables: see text-layout.md, "Deployment: native HarfBuzz library")
 ```
 
@@ -255,7 +266,9 @@ Tracked so they are decided deliberately, by a ticket, rather than by accident.
 3. **"Page X of Y"** requires the total page count, which is only known after pagination. The
    pipeline therefore separates *pagination* from *command emission* (see rendering-pipeline.md §5).
 4. **Font determinism.** The engine needs an explicit font source (registered font files), not the OS
-   font list, or output differs between machines.
+   font list, or output differs between machines. *LAY-1:* layout takes an ordered list of exact `FontFace`s (bytes)
+   from its caller and names fonts in its output by content identity; no registry exists yet, and where font bytes
+   travel at export time is still ADR-011's open question.
 5. **Bands vs. free placement.** The schema currently allows components directly on a page. Bands
    will be introduced as container components, which keeps today's documents valid (see
    report-schema.md §7).

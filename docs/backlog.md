@@ -16,8 +16,12 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LB-1 → LAY-1 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 → LAY-2 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
+
+LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built);
+**LB-1** (line breaking) is the next ticket, and **LAY-2** (report layout: `ReportDefinition` → pages) is the part of
+the original LAY-1 that remains. LAY-2 depends on LAY-1 only - M1's text is one line - so the order of LB-1 and LAY-2 is open.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -52,7 +56,8 @@ serializer, round-trip tests, sample.
 - **Acceptance Criteria:** Round-trips; omitted margins = zero; existing sample still loads with
   unchanged meaning.
 - **Tests:** Round-trip, defaults, strictness (unknown margin side rejected).
-- **Dependencies:** none. Must land before LAY-1 is *finished* or be explicitly excluded from it.
+- **Dependencies:** none. LAY-1 never touched components, so margins are LAY-2's concern (positions relative to
+  the content area); LAY-2 must land after this or exclude it explicitly.
 
 ### SCH-4 — Published JSON Schema for tooling *(outline)*
 
@@ -94,7 +99,7 @@ Unicode 18.0.0. Conformance: `BidiTest.txt` 770,241 / 770,241 and `BidiCharacter
 
 Outcome: neutral contracts in `Reporting.Text` (`Reporting.Text.Shaping`: `ITextShaper`, `ShapingRequest`,
 `ShapedRun`, `ShapedGlyph`, `FontFace`, `FontMetrics`, `GlyphBounds`) and the implementation
-`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §5-6.
+`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §5 and §7.
 Managed binding HarfBuzzSharp **14.2.1.201**, pinned exactly; native engine HarfBuzz **14.2.1** — two
 versions, checked independently. What later tickets should know:
 
@@ -130,14 +135,23 @@ described in [text-layout.md](text-layout.md) §4. What later tickets must know:
 - Side effect: generated Unicode tables are now `static readonly` arrays; the previous `ReadOnlySpan` properties
   allocated on every access in Debug builds (measured), including in BiDi resolution.
 
-### LB-1 — Line-break opportunities (UAX #14) *(outline — needed for wrapping, after M1)*
+### LB-1 — Line breaking (UAX #14) *(next ticket; outline)*
 
-Own managed implementation in `Reporting.Text`, same approach as BIDI-1 and ITEM-1. It will measure candidate
-lines by taking their visual BidiRuns, itemising them (`TextItemizer`) and shaping the items. Data: `LineBreak.txt` (plus the East Asian
-width / emoji data the rules need) added to `unicode/`, generated table, all of `LineBreakTest.txt` as the
-acceptance test. Breaks are found in logical order;
-candidate lines are measured by shaping; `unsafe-to-break` decides between slicing a shaped run and
-reshaping. Specify when text wrapping is scheduled.
+Own managed implementation in `Reporting.Text`, same approach as BIDI-1 and ITEM-1: `LineBreak.txt` (plus the East
+Asian Width / emoji data the rules need) pinned under `unicode/18.0.0/`, a single-file generator, a committed table, a
+test comparing every code point with the source, and all of `LineBreakTest.txt` as the acceptance suite (executed /
+failed / skipped printed). Break *opportunities* are found in logical order; the *mandatory* breaks that BiDi does not
+know (U+2028 LINE SEPARATOR, and the paragraph separators as line ends) are part of the same pass, and LAY-1's minimal
+U+2028 rule (trailing: not drawn; inside: refused) then follows LB-1's classification.
+
+Then the breaker itself, in `Reporting.Layout`: choose the line ranges for a given width and hand each to
+`LineLayout.LayoutLine` (LAY-1) - which stays the only thing that positions glyphs. Measuring a candidate line means
+taking its visual BidiRuns, itemising them and **shaping** the items (the shaped width is not the sum of nominal
+widths); `ShapedGlyph.UnsafeToBreak` decides between slicing an already shaped run and reshaping. The per-text BiDi
+result and `TextItemizer` analysis are computed once and reused across candidates and lines, which means hoisting
+them out of `LayoutLine`'s per-call work (an internal seam, not a public change). Lines are stacked at
+`previous.Bottom + previous.LineGap`; trailing whitespace at a line end returns to the paragraph level (already
+handled by `BidiResult.GetVisualRuns`). Out of scope: hyphenation, justification, tab stops.
 
 Later (unspecified): itemisation and font fallback, style-linked fonts, shaping cache,
 Arabic-Indic digit substitution, justification/kashida.
@@ -146,27 +160,50 @@ Arabic-Indic digit substitution, justification/kashida.
 
 ## EPIC 5 — Layout Engine
 
-### LAY-1 — Static layout of text components into a RenderedDocument
+### LAY-1 — Static layout of one line of text into DrawGlyphRuns ✅ done (2026-09-23)
 
-- **Goal:** `ReportDefinition` (static text only) → `RenderedDocument`, establishing the engine's
-  public entry point and the measure → paginate → emit shape, with the trivial rule "everything fits".
-- **Scope:** `Reporting.Layout` + `Reporting.Core` (or `Reporting.Engine`, see architecture.md §4.2).
-  One output page per page definition. For each text component: shape via TXT-2, apply horizontal
-  alignment (logical → physical using direction), convert mm → pt in one place, position the
-  baseline from font metrics, emit `DrawGlyphRun` commands - i.e. the production `ShapedRun -> DrawGlyphRun`
-  transformation (scale design units to points, flip Y, walk the pen once, `FontResourceId.Parse(font.Id)`; the
-  test helper in `ShapingToRenderingTransferTests` shows the contract, not the implementation). Clipping to the
-  component box needs a clip command that does not exist yet: either add it here or leave overflow visible and
-  say so. Decide where font bytes travel (ADR-011, open question 1). `text` is
-  plain text and is drawn exactly as written (braces included).
-- **Out of Scope:** Wrapping, growing, expressions, data, bands, real pagination, margins unless
-  SCH-3 has landed.
-- **Acceptance Criteria:** hello-report produces 1 page of A4 size in points with `DrawGlyphRun`
-  commands whose origin reflects `center` alignment; `start` resolves to the right edge for RTL.
-  Layout tests run with a **fake** text measurer (no native dependency).
-- **Tests:** Alignment × direction matrix with a fake measurer; unit conversion; text containing
-  braces is emitted verbatim; one integration test with the real shaper.
-- **Dependencies:** RD-1, TXT-2.
+The scope was locked down before implementation (2026-09-22): **LAY-1 is the static layout of ONE line whose
+range the caller has already chosen** - BiDi visual runs → itemisation → shaping → glyph positioning → `DrawGlyphRun`.
+No line breaking, no report, no page. The report-level part of the ticket as first written (`ReportDefinition` → page,
+mm → pt, logical alignment, one page per template) is now LAY-2, below.
+
+Outcome: `src/Reporting.Layout` (`LineLayout.LayoutLine(text, start, length, LineStyle, LineArea)` → `LaidOutLine`;
+`LineAlignment`), `BidiParagraph.SeparatorLength` in `Reporting.Text`; described in [text-layout.md](text-layout.md) §6.
+No ADR: nothing long-lived was decided (fonts and font bytes deliberately stay as they were). What later tickets must
+know:
+
+- **It does not break lines.** The caller gives the range; a range that crosses a paragraph separator is refused. A
+  line wider than its area is laid out at its real width and reports `Overflows` / `Overflow` - never wrapped, cut,
+  scaled or clipped (there is still no clip command).
+- **Line box:** the largest ascent / descent / line gap of the fonts on the line, the style's primary font always
+  included; `Baseline = Top + Ascent`, `Height = Ascent + Descent`, the line gap reported for whoever stacks lines
+  (`next top = Bottom + LineGap`). Font metrics, never ink.
+- **Alignment is physical** (`Left` / `Center` / `Right`) and independent of direction; the schema's logical
+  `start` / `end` is LAY-2's to resolve. **Units:** one formula, `points = units × FontSize / UnitsPerEm`.
+- **Separators:** a structural hard break - a paragraph separator or U+2028 LINE SEPARATOR - at the end of the range
+  is accepted and not drawn (its indices stay in the line); one inside the range is refused (more than one line);
+  TAB is refused (`NotSupportedException`); every other character is shaped as it is. The U+2028 rule is a minimal
+  compatibility rule, not UAX #14; LB-1 owns mandatory-break classification.
+- **Fonts:** an `ItemizationContext` (ordered `FontFace`s + language) from the caller; the output names fonts by
+  `FontResourceId` only. `Reporting.Rendering` is unchanged: identities, no bytes (ADR-011's question stays open).
+  LAY-1 measured what answering it will cost: SHA-256 over a font file is 0.35 ms for the 431 KB Amiri, 26 ms for 20 MB.
+- **Dependencies:** `Reporting.Layout` → `Reporting.Text` + `Reporting.Rendering`; no package, no Schema. The
+  test project supplies the Linux native HarfBuzz for its end-to-end tests.
+- Housekeeping done on the way: every `src` project now has a dependency test (Schema's was missing); two ITEM-1
+  allocation tests that failed in about one full-solution run in four were made robust (best of three passes; cause
+  measured, text-layout.md §9).
+
+### LAY-2 — Report layout: ReportDefinition → RenderedDocument *(next after LB-1; specify then)*
+
+The part of the original LAY-1 ticket that LAY-1 excluded: for each page template one physical page in points; for
+each text component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end`
+resolved to `LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the
+ordered `FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), the component's
+text split into lines (by paragraph until LB-1; by LB-1 afterwards) and stacked from the component's top by
+`Bottom + LineGap`, `LineLayout` for each line, components in paint order, `new RenderedDocument(pages)`. Also
+decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or in `Reporting.Core` /
+`Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. Depends on LAY-1 (and, for
+wrapping, LB-1); PDF-1's end-to-end test needs it.
 
 Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, shapes.
 
@@ -187,8 +224,10 @@ described in [rendering-pipeline.md](rendering-pipeline.md) §6. What later tick
   references (shared, never copied, never reordered). Enforced at construction.
 - **Font identity is `FontResourceId`** = `sha256:<font file hash>#<face index>`, textually equal to `FontFace.Id`
   (`FontResourceId.Parse(fontFace.Id)`); exporters must verify resolved bytes with `Matches`.
-- **Open, for LAY-1 / PDF-1 to settle:** where the font BYTES come from at export time (document resource table
-  vs. a font source passed to the exporter). The model carries identities only.
+- **Open, for PDF-1 to settle (LAY-1 deliberately left it):** where the font BYTES come from at export time
+  (document resource table vs. a font source passed to the exporter). The model carries identities only. One input
+  for that decision, measured in LAY-1: verifying bytes against an identity (SHA-256 of the file) costs 0.35 ms for
+  the 431 KB Amiri and 26 ms for a 20 MB font - cheap once per font, not free once per document.
 - Commands today: `DrawGlyphRun`, `DrawLine`, `DrawRectangle`. `ClipArea` was not needed yet and was not added.
 - It is an in-memory contract: no serializer, no version. A wire format for a remote viewer is RD-3.
 
@@ -207,7 +246,8 @@ Needed by EPIC 10. Format and transport to be designed then.
 
 ### PDF-1 — PDF exporter for text
 
-- **Goal:** `RenderedDocument` → PDF bytes for documents containing `DrawGlyphRun` (+ clip).
+- **Goal:** `RenderedDocument` → PDF bytes for documents containing `DrawGlyphRun`. (There is no clip command;
+  LAY-1 leaves overflow visible and reports it.)
 - **Scope:** New `src/Reporting.Export.Pdf` referencing **only** `Reporting.Rendering` and SkiaSharp
   (ADR-010 §3). Skia is used strictly as a glyph painter: `SKTextBlobBuilder.AllocatePositionedTextRun`
   with glyph ids, positions, the run's UTF-8 text and clusters. `SKShaper` / `DrawShapedText` /
@@ -235,7 +275,9 @@ Needed by EPIC 10. Format and transport to be designed then.
   [--data <file>] [--font <file>]…`. Composition root wiring engine + shaper + PDF exporter. As an
   executable it references `HarfBuzzSharp.NativeAssets.Linux` at the binding's exact version (see
   text-layout.md, "Deployment"), and logs `HarfBuzzTextShaper.NativeVersion` in verbose output.
-  Non-zero exit code and a readable message for schema/validation errors. `--data` is accepted but
+  Fonts: `--font` files become `FontFace`s; how a style's family + bold + italic selects among them is LAY-2's
+  decision (explicit mapping or registry), and the CLI just feeds it. Non-zero exit code and a readable message for
+  schema/validation errors. `--data` is accepted but
   may only be used once EPIC 2 lands (clear message until then). Argument parsing: hand-rolled or
   `System.CommandLine` — justify the dependency in the PR.
 - **Out of Scope:** Other commands, config files, watch mode, packaging as a dotnet tool.
@@ -282,8 +324,8 @@ connection/credential model; query parameters. Supersedes ADR-006 when started.
 
 ## Housekeeping (small, unscheduled)
 
-- Architecture tests enforcing the dependency diagram (ADR-008). A second core project now exists
-  (`Reporting.Text`), so this is due with the next ticket that adds a project reference.
+- ~~Architecture tests enforcing the dependency diagram (ADR-008).~~ Done with LAY-1: every project under `src/` has a
+  test for its references in its own test project. A new project brings its test with it.
 - CI pipeline (build + test on Windows and Linux) — Linux matters early because of native text libraries.
 - Decide the schema-stability policy at first public release (report-schema.md §5).
 - `git init`, licence file and contribution notes.

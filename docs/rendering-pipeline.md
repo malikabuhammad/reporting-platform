@@ -2,8 +2,10 @@
 
 Status: the two contracts at the ends of the pipeline are **implemented** - `ReportDefinition`
 (`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the text
-layer up to shaping ([text-layout.md](text-layout.md)). Data binding, expressions, layout, pagination and every
-exporter are still design only; where this document describes those, names are provisional.
+layer up to the static layout of one line ([text-layout.md](text-layout.md): `Reporting.Layout`, LAY-1, lays out a
+caller-selected line into `DrawGlyphRun`s; **it does not break lines**). Data binding, expressions, line breaking,
+report/page layout, pagination and every exporter are still design only; where this document describes those,
+names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -58,10 +60,16 @@ in short, for every text box the engine needs:
    itemiser's analysis are computed once per text).
 5. **Metrics** — ascent/descent/line gap from the font, giving line height and box height (`CanGrow`).
 
-The layout engine owns an **interface** describing what it needs (measure/shape this text with this
-font). The implementation lives in an infrastructure project with the native dependency. The
+The layout engine depends on an **interface** describing what it needs (shape this text with this font; the font's
+metrics): `ITextShaper`, which lives in `Reporting.Text` so that the native project can implement it without seeing the
+engine (architecture.md §4.2). The implementation lives in an infrastructure project with the native dependency. The
 interface traffics in our own types only (font identity, glyph id, advance, offset) — never in a
 library's types (ADR-008).
+
+**Implemented so far (LAY-1):** steps 1-3 and 5 for ONE line whose range the caller supplies - `LineLayout.LayoutLine`
+in `Reporting.Layout`: BiDi runs, itemisation, shaping, a line box from font metrics, physical alignment in a given
+width, overflow reported, `DrawGlyphRun`s at final positions in points. Step 4 does not exist: no line breaking, and
+nothing about components, pages or millimetres either. text-layout.md §6 has the rules.
 
 Consequence: measuring and drawing use *the same shaped glyphs*. The engine does not measure with
 one library and hope the exporter's text drawing comes out the same width.
@@ -113,6 +121,10 @@ Each future feature is then a local rule in that negotiation, not a new pass ove
 
 The first implementation (hello world) has exactly one rule: everything is static and fits. The
 *shape* above is what must be respected, so that rule two does not require deleting rule one.
+
+*Not started.* LAY-1 deliberately stopped below this: it produces the glyph runs of one line for a caller that
+assembles pages. Measured text is positioned relative to the area the caller gives, so a page layout can place a line
+without laying it out again.
 
 ## 5. Command emission, and why it is a separate step
 

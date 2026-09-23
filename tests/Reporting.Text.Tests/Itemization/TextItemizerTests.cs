@@ -469,9 +469,18 @@ public class TextItemizerTests
         var bidi = BidiResolver.Resolve(text, ParagraphDirection.RightToLeft);
         new TextItemizer(text, context).Itemize(0, 10, RunDirection.LeftToRight); // warm up: parse both character maps
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var itemizer = new TextItemizer(text, context);
-        var analysis = GC.GetAllocatedBytesForCurrentThread() - before;
+        // The best of three constructions: under the whole solution's parallel test run the runtime occasionally allocates
+        // a few KB on this thread while tiered compilation promotes hot methods (see FontCoverageTests for the measurement).
+        // A per-character allocation would be in every pass.
+        TextItemizer itemizer = null!;
+        var analysis = long.MaxValue;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            itemizer = new TextItemizer(text, context);
+            analysis = Math.Min(analysis, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
         var runs = bidi.GetVisualRuns(0, text.Length);
         var count = runs.Sum(run => itemizer.Itemize(run).Count);
 

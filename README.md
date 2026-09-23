@@ -5,8 +5,10 @@ and other outputs. Arabic/RTL is a first-class requirement.
 
 **Current state: on the way to M1.** The report definition schema exists and round-trips through JSON,
 the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites, directional runs are
-itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface, and the engine's output contract (`RenderedDocument`)
-is defined. There is no layout and no exporter yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface,
+the engine's output contract (`RenderedDocument`) is defined, and one caller-selected line of text can be laid out into
+it end to end (`Reporting.Layout`). There is no line breaking, no page layout and no exporter yet. Next milestone:
+hello-world PDF — see [docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx

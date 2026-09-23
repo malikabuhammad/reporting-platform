@@ -22,6 +22,17 @@ public readonly record struct BidiParagraph(int Start, int Length, byte Level)
     public int End => Start + Length;
 
     public bool IsRightToLeft => (Level & 1) != 0;
+
+    /// <summary>
+    /// UTF-16 length of the paragraph separator at the end of this paragraph: 2 for CR LF, 1 for any other character of
+    /// Bidi_Class B (LF, CR, NEL, U+2029 PARAGRAPH SEPARATOR, U+001C..U+001E), 0 for the last paragraph when the text
+    /// does not end with a separator. The separator belongs to the paragraph (P1), but it is not something to draw: fonts
+    /// have no glyph for most of them (measured with Amiri: LF, CR, NEL and U+001C shape to glyph 0, a visible box).
+    /// The drawable content of the paragraph is therefore [<see cref="Start"/>, <see cref="End"/> - SeparatorLength).
+    /// U+2028 LINE SEPARATOR is not a paragraph separator (it is whitespace to BiDi): line breaks inside a paragraph are
+    /// the line breaker's business, not this algorithm's.
+    /// </summary>
+    public int SeparatorLength { get; init; }
 }
 
 /// <summary>

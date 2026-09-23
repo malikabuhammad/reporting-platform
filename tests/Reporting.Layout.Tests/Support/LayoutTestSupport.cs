@@ -118,6 +118,14 @@ internal static class LayoutTestSupport
     public static BrokenLine[] BreakOf(string text, double width, LineStyle? style = null, int start = 0, int? length = null) =>
         [.. new LineBreaker(Shaper()).BreakLines(text, start, length ?? text.Length - start, style ?? Style(), width)];
 
+    /// <summary>Lays out [start, start + length) of the text - the whole text by default - as a text box, with the given shaper or the fake one.</summary>
+    public static LaidOutTextBlock BlockOf(string text, double width, LineStyle? style = null, int start = 0, int? length = null, ITextShaper? shaper = null, double left = 100, double top = 200) =>
+        new TextBoxLayout(shaper ?? Shaper()).LayoutTextBox(text, start, length ?? text.Length - start, style ?? Style(), new LineArea(left, top, width));
+
+    /// <summary>Every glyph of a line with its ABSOLUTE page position, in page order.</summary>
+    public static (int GlyphId, int Cluster, double X, double Y)[] PlacedGlyphs(LaidOutLine line) =>
+        [.. line.GlyphRuns.SelectMany(run => run.Glyphs.ToArray().Select(g => (g.GlyphId, g.Cluster, run.OriginX + g.X, run.OriginY + g.Y)))];
+
     public static int[] GlyphIds(DrawGlyphRun run) => [.. run.Glyphs.ToArray().Select(g => g.GlyphId)];
 
     public static int[] Clusters(DrawGlyphRun run) => [.. run.Glyphs.ToArray().Select(g => g.Cluster)];

@@ -108,17 +108,19 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
 
             using var buffer = new Buffer();
 
-            // The whole string is passed with an item range: HarfBuzz shapes only the item but sees its neighbours
-            // as context (joining across run boundaries).
-            buffer.AddUtf16(request.Text.AsSpan(), request.Start, request.Length);
+            // The CONTEXT span of the original string is passed with the item's range inside it: HarfBuzz shapes only
+            // the item but sees its neighbours up to the context bounds (joining across run and line boundaries). A
+            // span, not a copy; by default the context is the whole string.
+            var contextStart = request.ContextStart ?? 0;
+            var contextEnd = request.ContextEnd ?? request.Text.Length;
+            buffer.AddUtf16(request.Text.AsSpan(contextStart, contextEnd - contextStart), request.Start - contextStart, request.Length);
 
             // CLUSTER ORIGIN. Our contract is: absolute UTF-16 index into request.Text. With the call above, this
-            // HarfBuzz version numbers clusters from the beginning of the text it was given, i.e. already absolute,
-            // so the origin to add is 0. It is a named value on purpose: if the text were ever passed differently
-            // (a substring, UTF-8, code points), this is the one place to translate, and ShapedRun's constructor
-            // rejects anything that is not an in-range absolute UTF-16 index - so a change in the binding's
-            // behaviour cannot leak into the engine unnoticed.
-            const int clusterOrigin = 0;
+            // HarfBuzz version numbers clusters from the beginning of the span it was given, so the origin to add is
+            // where that span starts. It is a named value on purpose: this is the one place to translate, and
+            // ShapedRun's constructor rejects anything that is not an in-range absolute UTF-16 index - so a change in
+            // the binding's behaviour cannot leak into the engine unnoticed.
+            var clusterOrigin = contextStart;
 
             buffer.Direction = request.Direction == RunDirection.RightToLeft ? Direction.RightToLeft : Direction.LeftToRight;
             buffer.Language = new Language(language);

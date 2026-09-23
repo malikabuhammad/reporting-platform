@@ -6,9 +6,9 @@ and other outputs. Arabic/RTL is a first-class requirement.
 **Current state: on the way to M1.** The report definition schema exists and round-trips through JSON,
 the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites, directional runs are
 itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface,
-the engine's output contract (`RenderedDocument`) is defined, and a paragraph is broken into lines (the engine's own
-UAX #14, all 19,346 Unicode 18 conformance cases) and laid out line by line into it (`Reporting.Layout`). There is no
-page layout and no exporter yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+the engine's output contract (`RenderedDocument`) is defined, and a text box becomes a block of measured lines -
+broken by the engine's own UAX #14 (all 19,346 Unicode 18 conformance cases), laid out, and stacked vertically into
+positioned glyph runs (`Reporting.Layout`). There is no pagination, no page layout and no exporter yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx
@@ -19,7 +19,7 @@ dotnet test Reporting.slnx
 | [docs/architecture.md](docs/architecture.md) | The pipeline, the project boundaries and why they exist |
 | [docs/report-schema.md](docs/report-schema.md) | The report definition JSON format and its versioning |
 | [docs/rendering-pipeline.md](docs/rendering-pipeline.md) | Layout, pagination and the RenderedDocument contract |
-| [docs/text-layout.md](docs/text-layout.md) | Text: BiDi → line breaking → visual runs → shaping → positioning |
+| [docs/text-layout.md](docs/text-layout.md) | Text: BiDi → line breaking → visual runs → shaping → positioning → line stacking |
 | [unicode/README.md](unicode/README.md) | Pinned Unicode data, how tables are generated, how to update |
 | [docs/expression-language.md](docs/expression-language.md) | The safe expression language (design) |
 | [docs/adr/](docs/adr/README.md) | Architecture decision records |

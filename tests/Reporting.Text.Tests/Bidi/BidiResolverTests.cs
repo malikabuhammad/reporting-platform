@@ -485,6 +485,55 @@ public class BidiResolverTests
     }
 
     [Fact]
+    public void Level_runs_are_maximal_same_level_ranges_of_a_paragraph()
+    {
+        // RTL paragraph: beh, RLE, beh, PDF, " abc". The RLE raises the second beh to level 3; X9-removed controls carry
+        // the level of the character before them. Levels: 1 1 3 3 | 1 | 2 2 2.
+        var text = U(0x628, 0x202B, 0x628, 0x202C) + " abc";
+        var result = BidiResolver.Resolve(text, Rtl);
+
+        Assert.Equal("11331222", string.Concat(result.Levels.ToArray()));
+        Assert.Equal(new BidiRun(0, 2, 1), result.GetLevelRun(0));
+        Assert.Equal(new BidiRun(0, 2, 1), result.GetLevelRun(1));
+        Assert.Equal(new BidiRun(2, 2, 3), result.GetLevelRun(2));
+        Assert.Equal(new BidiRun(4, 1, 1), result.GetLevelRun(4));
+        Assert.Equal(new BidiRun(5, 3, 2), result.GetLevelRun(7));
+
+        // Never across a paragraph separator, even at equal levels; never inside a surrogate pair.
+        var twoParagraphs = BidiResolver.Resolve("ab\ncd", Ltr);
+        Assert.Equal(new BidiRun(0, 3, 0), twoParagraphs.GetLevelRun(1));
+        Assert.Equal(new BidiRun(3, 2, 0), twoParagraphs.GetLevelRun(3));
+        var pair = BidiResolver.Resolve("ab" + U(0x1EE00) + "cd", Rtl); // an RTL supplementary letter at [2, 4), levels 2 2 1 1 2 2
+        Assert.Equal(pair.GetLevelRun(2), pair.GetLevelRun(3));                                // both halves: the same run
+        Assert.Equal(new BidiRun(2, 2, 1), pair.GetLevelRun(3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => result.GetLevelRun(text.Length));
+    }
+
+    [Fact]
+    public void The_trailing_whitespace_of_a_line_is_exactly_what_L1_resets()
+    {
+        // [0,10): a b SPACE IDEOGRAPHIC-SPACE(WS) ZERO-WIDTH-SPACE(BN) SPACE c d SPACE SPACE
+        var text = "ab " + U(0x3000) + U(0x200B) + " cd  ";
+        var result = BidiResolver.Resolve(text, Ltr);
+
+        Assert.Equal(2, result.GetTrailingWhitespaceStart(0, 6));            // "ab" + four trailing whitespace characters
+        Assert.Equal(7, result.GetTrailingWhitespaceStart(0, 7));            // a line ending in "c" has none: its end
+        Assert.Equal(8, result.GetTrailingWhitespaceStart(6, 4));            // absolute indices, range not at 0: "cd" then two spaces
+        Assert.Equal(2, result.GetTrailingWhitespaceStart(2, 4));            // a line of whitespace only: all of it trails
+        Assert.Equal(4, result.GetTrailingWhitespaceStart(4, 0));            // an empty line: its start
+
+        // Leading whitespace is never trailing: it precedes the content.
+        Assert.Equal(4, BidiResolver.Resolve("  ab  ", Ltr).GetTrailingWhitespaceStart(0, 6));
+
+        // The same rule that GetLineLevels applies: every trailing position gets the paragraph level, none before it.
+        var rtl = BidiResolver.Resolve("abc   ", Rtl);
+        var levels = new byte[6];
+        rtl.GetLineLevels(0, 6, levels);
+        Assert.Equal(3, rtl.GetTrailingWhitespaceStart(0, 6));
+        Assert.Equal("222111", string.Concat(levels));
+    }
+
+    [Fact]
     public void Visual_order_is_computed_per_line_not_per_paragraph()
     {
         var result = BidiResolver.Resolve(Invoice, Rtl);

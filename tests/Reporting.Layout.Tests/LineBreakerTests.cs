@@ -89,11 +89,26 @@ public class LineBreakerTests
     // ------------------------------------------------------------------ policies
 
     [Fact]
-    public void Trailing_spaces_count_toward_the_width_because_nothing_is_trimmed()
+    public void Trailing_whitespace_hangs_it_stays_in_the_line_but_is_not_measured_for_fit()
     {
-        // "aaa " is four source characters and 20 pt; at 15 pt the smallest legal segment already overflows.
-        Assert.Equal([Line(0, 4, BreakKind.Wrap, overflowing: true), Line(4, 3, BreakKind.EndOfText)], BreakOf("aaa bbb", 15));
-        Assert.Equal([Line(0, 4, BreakKind.Wrap), Line(4, 3, BreakKind.EndOfText)], BreakOf("aaa bbb", 20));
+        // ADR-014 (amends ADR-013 section 4): "aaa " is four source characters, but its trailing space hangs, so the
+        // line measures 15 pt and fits 15 pt exactly. The space is still part of the line's range - nothing is trimmed.
+        Assert.Equal([Line(0, 4, BreakKind.Wrap), Line(4, 3, BreakKind.EndOfText)], BreakOf("aaa bbb", 15));
+        Assert.Equal([Line(0, 4, BreakKind.Wrap, overflowing: true), Line(4, 3, BreakKind.EndOfText, overflowing: true)], BreakOf("aaa bbb", 14.999));
+
+        // Several spaces hang together (UAX #14 keeps them on the line that ends; UAX #9 L1 moves them to its end).
+        Assert.Equal([Line(0, 6, BreakKind.Wrap), Line(6, 3, BreakKind.EndOfText)], BreakOf("aaa   bbb", 15));
+    }
+
+    [Fact]
+    public void Leading_whitespace_is_measured_like_any_other_character()
+    {
+        // "  aa bb": the two leading spaces belong to the content: "  aa " measures 20 pt, not 10, and fits 20 pt exactly.
+        Assert.Equal([Line(0, 5, BreakKind.Wrap), Line(5, 2, BreakKind.EndOfText)], BreakOf("  aa bb", 20));
+
+        // One hair narrower, the first word no longer fits after them - and UAX #14 allows a break AFTER the leading
+        // spaces (LB18), so they form a line of their own (which measures 0: it is all trailing whitespace).
+        Assert.Equal([Line(0, 2, BreakKind.Wrap), Line(2, 3, BreakKind.Wrap), Line(5, 2, BreakKind.EndOfText)], BreakOf("  aa bb", 19.999));
     }
 
     [Fact]

@@ -16,12 +16,13 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 → report layout → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
-LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built)
-and LB-1 added line breaking on top of it; **LAY-2** (report layout: `ReportDefinition` → lines → pages) is the part
-of the original LAY-1 that remains, and the next ticket.
+LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built),
+LB-1 added line breaking on top of it, and **LAY-2** connected the two into multi-line text layout - a text box into a
+stacked block of lines, without pagination. What remains of the original LAY-1 ticket is the report layout
+(`ReportDefinition` → components → pages) and pagination (**PAG-1**, recommended next).
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -166,6 +167,8 @@ tickets must know:
   - because language/script-sensitive presentation is not implemented and `shape(source[..SHY])` would under-measure
   (HarfBuzz makes SHY invisible and adds no hyphen). Words whose only breaks are soft hyphens overflow whole.
   `BreakKind.ConditionalHyphen` is kept for the future capability and never produced in LB-1.
+- **Amended by LAY-2 (ADR-014):** trailing whitespace - UAX #9 L1's set - now HANGS (Reporting's policy): source and
+  glyphs/advances kept, width excluded from fitting and alignment. ADR-013 section 4's "trailing spaces count" is superseded; nothing else changed.
 - **Not done, by decision:** dictionary segmentation for Thai/Lao/Khmer, hyphenation (and the conditional-hyphen
   presentation - a later ticket, per language/script), justification, tab stops
   (TAB is still refused by layout), an overflow tailoring, shaping reuse across candidates (`UnsafeToBreak` is that
@@ -214,16 +217,56 @@ know:
   allocation tests that failed in about one full-solution run in four were made robust (best of three passes; cause
   measured, text-layout.md §10).
 
-### LAY-2 — Report layout: ReportDefinition → RenderedDocument *(next after LB-1; specify then)*
+### LAY-2 — Multi-line text layout ✅ done (2026-09-23)
 
-The part of the original LAY-1 ticket that LAY-1 excluded: for each page template one physical page in points; for
-each text component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end`
-resolved to `LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the
-ordered `FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), the component's
-text broken into lines by `LineBreaker` (LB-1) and stacked from the component's top by `Bottom + LineGap`,
-`LineLayout` for each line, components in paint order, `new RenderedDocument(pages)`. Also
-decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or in `Reporting.Core` /
-`Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. Depends on LAY-1 and LB-1; PDF-1's end-to-end test needs it.
+Scope: connect LB-1 and LAY-1 into production multi-line text layout - **no pagination, no
+PDF, no ReportDefinition**. Outcome: `TextBoxLayout.LayoutTextBox(text, start, length, LineStyle, LineArea)` →
+`LaidOutTextBlock` (`Lines` of LAY-1's `LaidOutLine`, `Width`, `Height`, `Overflows` / `Overflow`); `LaidOutLine`
+gained `HangingWidth`; `BidiResult.GetTrailingWhitespaceStart` in `Reporting.Text`;
+[ADR-014](adr/ADR-014-multi-line-text-layout.md) (accepted); described in [text-layout.md](text-layout.md) §12. What
+later tickets must know:
+
+- **Per text box once:** BiDi, itemisation analysis, UAX #14 opportunities. **Per line:** `LineBreaker.SelectLine`
+  (LB-1's rule) returns the range AND the chosen candidate's shaping, which `LineLayout.Place` positions as it is -
+  the glyphs a line was measured with are the glyphs it is drawn with, and nothing is shaped twice.
+- **Shaping context:** a line boundary is not a shaping-context boundary; a level-run boundary is. Each item's
+  context is its BiDi level run (`ShapingRequest.ContextStart` / `ContextEnd`, `BidiResult.GetLevelRun`; UAX #9
+  section 3.5), so joining survives a break inside a word (ZWSP) and never crosses into another level run. No
+  substring, no inserted character, indices absolute.
+- **Trailing whitespace hangs** (Reporting's policy, ADR-014, amends ADR-013 section 4; informed by, not mandated by,
+  Unicode guidance): UAX #9 L1's trailing set keeps its source range, L1 levels, glyphs and advances (a space has no
+  ink), but its width is excluded from fitting and alignment (`HangingWidth`) - beyond the right edge of an LTR line,
+  the left edge of an RTL one. Leading
+  whitespace is measured. Nothing is trimmed.
+- **Stacking:** next top = `Bottom + LineGap`; "normal" line spacing only (no schema property asks for more); the block
+  height excludes a gap after the last line. **Alignment** per line, physical, of the measured width.
+- **Structure:** paragraphs and hard breaks as LB-1 (CR LF one separator; separators never drawn); deliberate empty
+  lines kept with the primary font's box; a final separator adds no line; empty text is one line.
+- **Overflow / soft hyphen:** LB-1's rules, unchanged: the smallest supported segment overflows and the loop always
+  advances; SHY breaks are not taken.
+- **Cost:** linear - 200 lines in 96 ms (Debug) where break-then-`LayoutLine` per line took 1.5 s. Shaping per
+  candidate remains (O(candidates × line length)); reuse across candidates is the next optimisation, when measured.
+- **Not done, by decision:** pagination, line-spacing variants, visible discretionary hyphens, a Layer B diagnostics
+  API, report/schema integration; the Schema-reference question (architecture.md §4.2 note 4) moves to the ticket
+  that first reads a `ReportDefinition`.
+
+### PAG-1 — Pagination of laid-out text *(recommended next; specify then)*
+
+Split a `LaidOutTextBlock` across page areas: given the space remaining, answer "which lines fit, and what is left"
+(rendering-pipeline.md §4) using the lines' tops, bottoms and gaps that LAY-2 already computes - never re-breaking
+text that was already broken. Open questions for its scope: whether a line gap at a page top is dropped, widow /
+orphan minimums, keep-together, and the escape when not even one line fits.
+
+### Report layout: ReportDefinition → RenderedDocument *(outline; ticket id to be assigned)*
+
+The part of the original LAY-1 ticket still open: for each page template one physical page in points; for each text
+component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end` resolved to
+`LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the ordered
+`FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), each component's text
+laid out by `TextBoxLayout` (LAY-2) from the component's top, components in paint order, `new
+RenderedDocument(pages)`. Also decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or
+in `Reporting.Core` / `Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. PDF-1's
+end-to-end test needs it.
 
 Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, shapes.
 

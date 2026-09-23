@@ -45,13 +45,17 @@ public readonly record struct LineArea(double Left, double Top, double Width);
 ///     more than one line;
 ///   - TAB (U+0009) is refused: tab stops are not defined yet, and shaping it would draw a box.
 ///   Every other character - including other control characters - is shaped as it is, with whatever glyph the font
-///   has for it. Nothing is discarded silently; a complete control-character policy is deliberately not part of this
-///   ticket.
+///   has for it. BiDi formatting controls (LRE ... PDI) are default-ignorable: the shaper gives them a blank glyph, never
+///   .notdef (tested). Nothing is discarded silently; a complete control-character policy is deliberately not part of
+///   this ticket.
+///
+/// TRAILING WHITESPACE HANGS (ADR-014): the line's <see cref="LaidOutLine.Width"/> is measured without it, alignment
+/// ignores it, and its glyphs (advance, usually no ink) are emitted beyond the measured content on the paragraph's end side.
 ///
 /// Instances hold only the shaper; <see cref="LayoutLine"/> may be called concurrently provided the shaper allows
 /// concurrent calls (the ITextShaper contract asks for it and HarfBuzzTextShaper provides it). Each call resolves
-/// BiDi and itemises the whole text: a caller laying out many lines of one text repeats that work, which LB-1, the
-/// first such caller, will hoist.
+/// BiDi and itemises the whole text, so a caller laying out many lines of one text should use
+/// <see cref="TextBoxLayout"/>, which does that once and places every line with the same <see cref="Place"/>.
 /// </summary>
 public sealed class LineLayout
 {
@@ -85,8 +89,8 @@ public sealed class LineLayout
         if (!double.IsFinite(area.Width) || area.Width < 0) throw new ArgumentOutOfRangeException(nameof(area), area, "The line area's width must be finite and not negative.");
 
         // 1. BiDi over the WHOLE text - the rules look at context outside the line - then the paragraph the range is in.
-        var bidi = BidiResolver.Resolve(text, style.Direction);
-        var paragraph = bidi.GetParagraphAt(start);
+        var analysis = new TextAnalysis(text, style);
+        var paragraph = analysis.Bidi.GetParagraphAt(start);
         var end = start + length;
         if (end > paragraph.End)
         {
@@ -107,34 +111,116 @@ public sealed class LineLayout
         RejectTabs(text, start, contentEnd);
 
         // 3. Visual runs, left to right -> items in LOGICAL order inside each run -> one shaped run per item.
-        var itemizer = new TextItemizer(text, style.Fonts);
-        var shaped = ShapeLine(bidi, itemizer, start, contentEnd - start, style.FontSize);
+        var shaped = ShapeLine(analysis, start, contentEnd - start);
+
+        // 4-6. Line box, alignment, emission.
+        return Place(analysis, shaped, start, length, end - contentEnd, area);
+    }
+
+    /// <summary>
+    /// The one SHAPING AND MEASURING path. The shaped runs of the line content [start, start + length) in PAGE order:
+    /// the visual BidiRuns left to right, each run's items shaped one by one. Inside a right-to-left run the first item
+    /// in reading order is the RIGHTMOST one on the page, so its items are placed in reverse. Nothing else is reversed:
+    /// the glyphs inside a shaped run are already in visual order. <see cref="LineBreaker"/> measures candidate lines
+    /// with it and the chosen candidate's result is placed as it is, so a line that fits there fits here.
+    ///
+    /// SHAPING CONTEXT. A line boundary is not a shaping-context boundary; a level-run boundary is. Every item is shaped
+    /// with the original string and its own range (ShapingRequest), its context bounded to its BiDi LEVEL RUN
+    /// (<see cref="BidiResult.GetLevelRun"/>) - never a substring, never an inserted character, every index absolute.
+    /// UAX #9 section 3.5 applies shaping after rule I2, to the paragraph's level runs, before any line exists, and
+    /// limits it to the level run. So the shaper sees the characters beyond the LINE's edges (a line boundary changes no
+    /// joining decision: measured with HarfBuzz and Amiri, an Arabic word broken at a ZERO WIDTH SPACE keeps its joined
+    /// forms on both lines, where isolated substrings would take final forms and more than twice the width), and never
+    /// the characters of a neighbouring level run (an Arabic letter inside an embedding does not join to one outside it,
+    /// even though the embedding controls between them are transparent to joining).
+    ///
+    /// WIDTHS. <see cref="ShapedLine.Width"/> excludes the line's trailing whitespace as UAX #9 rule L1 defines it
+    /// (<see cref="BidiResult.GetTrailingWhitespaceStart"/>): those characters are shaped and their glyphs emitted, but hang
+    /// (<see cref="ShapedLine.HangingWidth"/>). A glyph hangs when its cluster starts inside the trailing whitespace.
+    /// </summary>
+    internal ShapedLine ShapeLine(TextAnalysis analysis, int start, int length)
+    {
+        var shaped = new List<ShapedRun>();
+        foreach (var run in analysis.Bidi.GetVisualRuns(start, length))
+        {
+            var first = shaped.Count;
+            foreach (var item in analysis.Itemizer.Itemize(run))
+            {
+                // Context = the item's level run(s) in the paragraph: it may cross the LINE's edges, never a LEVEL
+                // run's. (An item inside a line's trailing whitespace, which rule L1 moved to the paragraph level, can
+                // span several paragraph level runs; its context is then from the first one's start to the last one's end.)
+                shaped.Add(_shaper.Shape(item.ToShapingRequest(analysis.Style.FontSize) with
+                {
+                    ContextStart = analysis.Bidi.GetLevelRun(item.Start).Start,
+                    ContextEnd = analysis.Bidi.GetLevelRun(item.End - 1).End,
+                }));
+            }
+
+            if (run.IsRightToLeft) shaped.Reverse(first, shaped.Count - first);
+        }
+
+        var trailing = analysis.Bidi.GetTrailingWhitespaceStart(start, length);
+        double width = 0, hanging = 0;
+        foreach (var run in shaped)
+        {
+            if (run.End <= trailing)
+            {
+                width += run.AdvanceWidth;
+            }
+            else if (run.Start >= trailing)
+            {
+                hanging += run.AdvanceWidth;
+            }
+            else
+            {
+                var hangingUnits = 0;
+                foreach (var glyph in run.Glyphs)
+                {
+                    if (glyph.Cluster >= trailing) hangingUnits += glyph.AdvanceX;
+                }
+
+                width += run.ToPoints(run.AdvanceX - hangingUnits);
+                hanging += run.ToPoints(hangingUnits);
+            }
+        }
+
+        return new ShapedLine(shaped, width, hanging);
+    }
+
+    /// <summary>
+    /// Places a shaped line in its area: the line box from font metrics, physical alignment of the MEASURED width, the
+    /// hanging whitespace beyond it on the paragraph's end side, and the DrawGlyphRuns at final positions in points.
+    /// </summary>
+    internal LaidOutLine Place(TextAnalysis analysis, ShapedLine shaped, int start, int length, int separatorLength, LineArea area)
+    {
+        var style = analysis.Style;
+        var isRightToLeft = analysis.Bidi.GetParagraphAt(start).IsRightToLeft;
 
         // 4. The line box: the largest metrics among the participating fonts - the primary font always, plus every
         //    font used on the line. Font metrics, never the ink of the glyphs present (see LaidOutLine).
         var metrics = LineMetrics.Of(_shaper.GetFontMetrics(style.Fonts.Fonts[0]), style.FontSize);
-        var width = 0.0;
-        foreach (var run in shaped)
+        foreach (var run in shaped.Runs)
         {
             metrics = metrics.Max(LineMetrics.Of(_shaper.GetFontMetrics(run.Font), style.FontSize));
-            width += run.AdvanceWidth;
         }
 
-        // 5. Physical alignment inside the given width. A line wider than its area keeps the same rule, so it overflows
-        //    on the side the alignment implies (both sides when centred); it is never wrapped, cut or scaled.
-        var left = area.Left + (area.Width - width) * style.Alignment switch
+        // 5. Physical alignment of the measured width inside the given width. A line wider than its area keeps the same
+        //    rule, so it overflows on the side the alignment implies (both sides when centred); it is never wrapped, cut
+        //    or scaled. Trailing whitespace hangs outside the measured width: after rule L1 it sits at the paragraph's
+        //    END edge of the line - the right for a left-to-right paragraph, the LEFT for a right-to-left one.
+        var left = area.Left + (area.Width - shaped.Width) * style.Alignment switch
         {
             LineAlignment.Left => 0,
             LineAlignment.Center => 0.5,
             LineAlignment.Right => 1,
-            _ => throw new ArgumentOutOfRangeException(nameof(style), style.Alignment, "Unknown alignment."),
+            _ => throw new ArgumentOutOfRangeException(nameof(analysis), style.Alignment, "Unknown alignment."),
         };
         var baseline = area.Top + metrics.Ascent;
 
         // 6. Emission: each run at the pen position on the shared baseline, glyphs at final positions in points.
-        var runs = ImmutableArray.CreateBuilder<DrawGlyphRun>(shaped.Count);
-        var x = left;
-        foreach (var run in shaped)
+        var runs = ImmutableArray.CreateBuilder<DrawGlyphRun>(shaped.Runs.Count);
+        var x = isRightToLeft ? left - shaped.HangingWidth : left;
+        foreach (var run in shaped.Runs)
         {
             // A shaped run without glyphs draws nothing (the rendered model refuses it); it has no width either.
             if (run.GlyphCount > 0)
@@ -145,39 +231,9 @@ public sealed class LineLayout
             x += run.AdvanceWidth;
         }
 
-        return new LaidOutLine(text, start, length, end - contentEnd, paragraph.IsRightToLeft, area, left, width, metrics.Ascent, metrics.Descent, metrics.LineGap, runs.DrainToImmutable());
-    }
-
-    /// <summary>
-    /// The shaped runs of the line [start, start + length) in PAGE order: the visual BidiRuns left to right, each run's
-    /// items shaped one by one. Inside a right-to-left run the first item in reading order is the RIGHTMOST one on
-    /// the page, so its items are placed in reverse. Nothing else is reversed: the glyphs inside a shaped run are
-    /// already in visual order. This is the one measuring and shaping path: <see cref="LineBreaker"/> measures
-    /// candidate lines with it, so a line that fits there fits here.
-    /// </summary>
-    internal List<ShapedRun> ShapeLine(BidiResult bidi, TextItemizer itemizer, int start, int length, double fontSize)
-    {
-        var shaped = new List<ShapedRun>();
-        foreach (var run in bidi.GetVisualRuns(start, length))
-        {
-            var first = shaped.Count;
-            foreach (var item in itemizer.Itemize(run))
-            {
-                shaped.Add(_shaper.Shape(item.ToShapingRequest(fontSize)));
-            }
-
-            if (run.IsRightToLeft) shaped.Reverse(first, shaped.Count - first);
-        }
-
-        return shaped;
-    }
-
-    /// <summary>The width, in points, that <see cref="LayoutLine"/> would give the line [start, start + length): the sum of its runs' advance widths.</summary>
-    internal double MeasureWidth(BidiResult bidi, TextItemizer itemizer, int start, int length, double fontSize)
-    {
-        var width = 0.0;
-        foreach (var run in ShapeLine(bidi, itemizer, start, length, fontSize)) width += run.AdvanceWidth;
-        return width;
+        return new LaidOutLine(
+            analysis.Text, start, length, separatorLength, isRightToLeft, area, left, shaped.Width, shaped.HangingWidth,
+            metrics.Ascent, metrics.Descent, metrics.LineGap, runs.DrainToImmutable());
     }
 
     /// <summary>

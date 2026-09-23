@@ -85,12 +85,12 @@ src/Reporting.Schema            ReportDefinition model, versioning, JSON (de)ser
 src/Reporting.Text              Unicode text algorithms (BiDi UAX #9, itemisation, line breaking UAX #14), font coverage, neutral shaping contracts
 src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the only project that sees HarfBuzzSharp
 src/Reporting.Rendering         the OUTPUT contract: RenderedDocument, pages, DrawGlyphRun / DrawLine / DrawRectangle
-src/Reporting.Layout            width-constrained line breaking (LineBreaker) and the layout of one line: BiDi runs -> items -> shaping -> DrawGlyphRuns (no pages yet)
+src/Reporting.Layout            multi-line text layout (TextBoxLayout): line selection (LineBreaker), line layout (LineLayout: BiDi runs -> items -> shaping -> DrawGlyphRuns), vertical stacking; no pages yet
 tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests, dependency rule
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
 tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
 tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + font identity transfer from shaping
-tests/Reporting.Layout.Tests    line breaking and line layout with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; dependency rule
+tests/Reporting.Layout.Tests    line breaking, line and text-box layout with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; two layout goldens; dependency rule
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
@@ -118,7 +118,7 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Expressions` | Tokenizer → parser → AST → safe evaluator | `Reporting.Data` (value model) | The expression language is testable in isolation, and cannot reach layout, I/O or hosts. |
 | `Reporting.Text` ✅ | Unicode text algorithms in pure managed code: BiDi resolution (UAX #9), itemisation (script / font / language, ADR-012), line-break opportunities (UAX #14, ADR-013), font coverage from `cmap`, and the shaping *interface* with its neutral types. See [text-layout.md](text-layout.md). | nothing | Text algorithms are testable alone against Unicode's conformance suites, and the native shaping project can reference this small leaf instead of the whole layout engine. |
 | `Reporting.Rendering` ✅ | The `RenderedDocument` model: pages of `DrawGlyphRun` / `DrawLine` / `DrawRectangle` in points, font *identities* (`FontResourceId`) — **model only**, immutable, no serializer (ADR-011) | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
-| `Reporting.Layout` ✅ (first slices) | Layout and pagination; drives the text pipeline. Today: `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` today; `Schema`, `Data`, `Expressions` once the report layout and the later stages exist | The engine depends on abstractions for fonts/shaping, never on a native library. |
+| `Reporting.Layout` ✅ (first slices) | Layout and pagination; drives the text pipeline. Today: `TextBoxLayout`, multi-line text layout of one text box - no pagination (LAY-2) - built on `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` today; `Schema`, `Data`, `Expressions` once the report layout and the later stages exist | The engine depends on abstractions for fonts/shaping, never on a native library. |
 | `Reporting.Core` | The public entry point: definition + data → `RenderedDocument` | all of the above | Hosts get one small API instead of wiring five libraries. *Not created yet - note 4.* |
 | `Reporting.Export.Pdf` | `RenderedDocument` → PDF bytes | `Reporting.Rendering` + a PDF library | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition` at all. |
 | `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Core`, `Export.Pdf` | The composition root: the only place where engine and infrastructure meet. |
@@ -159,6 +159,9 @@ Differences from the initially proposed structure, and why:
    layout slice is one line of text in points; it has no report to read and no entry point to offer. The report
    layout (definition → lines → pages) is the ticket that decides whether it lives in `Reporting.Layout` with a
    Schema reference, or in Core/Engine. Nothing outside this repository depends on the choice.
+   *LAY-2: still undecided, on purpose.* Multi-line text layout (`TextBoxLayout`) is a text-engine concern with explicit
+   inputs (text, `LineStyle`, area in points) and needs no schema, so it went into `Reporting.Layout` with the same
+   references (Text, Rendering). The Schema question moves to the ticket that first reads a `ReportDefinition`.
 5. **Test projects are created together with the project they test**, not in advance.
 
 ### 4.3 Dependency diagram (target)

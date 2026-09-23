@@ -39,6 +39,9 @@ public readonly record struct BidiParagraph(int Start, int Length, byte Level)
 /// A maximal stretch of text with one embedding level: the unit that is later shaped on its own, in one
 /// direction. <see cref="Start"/> and <see cref="Length"/> are UTF-16 indices in LOGICAL order, always.
 /// A run never reorders or reverses its characters; how an RTL run is drawn is the shaper's business.
+/// Two producers, two roles: <see cref="BidiResult.GetVisualRuns"/> returns the runs of one LINE, in visual order;
+/// <see cref="BidiResult.GetLevelRun"/> returns the paragraph's LEVEL RUN around an index (lines play no part). Both
+/// are logical ranges; only the order of the first list is visual.
 /// </summary>
 public readonly record struct BidiRun(int Start, int Length, byte Level)
 {

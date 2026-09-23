@@ -189,6 +189,22 @@ public sealed class ShapingTests : IDisposable
     }
 
     [Fact]
+    public void Context_bounds_are_honoured_and_clusters_stay_absolute()
+    {
+        var text = "xx" + Muhammad + "yy"; // Arabic at [2, 6)
+        ShapingRequest FirstHalf() => new() { Text = text, Start = 2, Length = 2, Direction = RunDirection.RightToLeft, Font = Amiri, FontSize = 12, Script = "Arab" };
+
+        var unbounded = _shaper.Shape(FirstHalf());
+        var bounded = _shaper.Shape(FirstHalf() with { ContextStart = 2, ContextEnd = 4 });   // context ends where the run ends
+        var substring = _shaper.Shape(Rtl(Muhammad[..2]));
+
+        Assert.Equal([3, 2], Clusters(bounded));                                             // still absolute into the original string
+        Assert.Equal(GlyphIds(substring), GlyphIds(bounded));                                // nothing beyond the bound was seen ...
+        Assert.NotEqual(GlyphIds(unbounded), GlyphIds(bounded));                             // ... which does change the shapes here
+        Assert.Equal(GlyphIds(unbounded), GlyphIds(_shaper.Shape(FirstHalf() with { ContextStart = 2, ContextEnd = 6 }))); // the rest of the word is enough
+    }
+
+    [Fact]
     public void A_run_may_not_split_a_surrogate_pair()
     {
         var text = "a" + ArabicMathAlef + "b";

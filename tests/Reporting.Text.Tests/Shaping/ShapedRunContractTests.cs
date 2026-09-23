@@ -26,6 +26,33 @@ public class ShapedRunContractTests
         new(request, "Arab", "und", unitsPerEm: 1000, [.. clusters.Select(Glyph)]);
 
     [Fact]
+    public void The_shaping_context_is_the_whole_string_unless_bounded_and_must_contain_the_run()
+    {
+        ArabicRun.Validate();                                                              // unbounded: the whole string
+        (ArabicRun with { ContextStart = 4, ContextEnd = 8 }).Validate();                  // exactly the run
+        (ArabicRun with { ContextStart = 0, ContextEnd = Text.Length }).Validate();        // explicitly the whole string
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => (ArabicRun with { ContextStart = 5 }).Validate());         // starts after the run
+        Assert.Throws<ArgumentOutOfRangeException>(() => (ArabicRun with { ContextEnd = 7 }).Validate());           // ends inside the run
+        Assert.Throws<ArgumentOutOfRangeException>(() => (ArabicRun with { ContextStart = -1 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (ArabicRun with { ContextEnd = Text.Length + 1 }).Validate());
+
+        // ContextStart <= Start, Start + Length <= ContextEnd, ContextEnd <= Text.Length - each at its exact limit is valid.
+        (ArabicRun with { ContextStart = 4 }).Validate();
+        (ArabicRun with { ContextEnd = 8 }).Validate();
+        (ArabicRun with { ContextEnd = Text.Length }).Validate();
+
+        // Surrogate pairs: neither the context bounds nor the shaped range may split one.
+        // [0,1) "a", [1,3) a supplementary Arabic letter, [3,4) "b", [4,6) two Arabic letters, [6,8) another pair.
+        var pairs = "a" + char.ConvertFromUtf32(0x1EE00) + "b" + string.Concat(new[] { 0x639, 0x645 }.Select(char.ConvertFromUtf32)) + char.ConvertFromUtf32(0x1EE01);
+        var request = new ShapingRequest { Text = pairs, Start = 4, Length = 2, Direction = RunDirection.RightToLeft, Font = AnyFont, FontSize = 12 };
+        (request with { ContextStart = 1, ContextEnd = 8 }).Validate();                                           // at pair boundaries: fine
+        Assert.Throws<ArgumentException>(() => (request with { ContextStart = 2 }).Validate());                  // starts inside the pair [1, 3)
+        Assert.Throws<ArgumentException>(() => (request with { ContextEnd = 7 }).Validate());                    // ends inside the pair [6, 8)
+        Assert.Throws<ArgumentException>(() => (request with { Start = 2, Length = 4, ContextStart = 0 }).Validate()); // the RANGE splits a pair
+    }
+
+    [Fact]
     public void Absolute_clusters_are_accepted()
     {
         var run = Run(ArabicRun, 7, 6, 5, 4); // RTL: visual order = descending logical positions

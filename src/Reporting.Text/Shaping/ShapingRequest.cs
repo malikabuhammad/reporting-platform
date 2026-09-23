@@ -16,7 +16,10 @@ public enum RunDirection
 /// are UTF-16 indices into it - the same convention as <see cref="BidiRun"/>. Callers never reverse,
 /// reorder or copy text for a right-to-left run; they pass the logical range and say RightToLeft.
 /// The characters around the range are visible to the shaper as context (Arabic joining across the
-/// boundaries of a run depends on it), which is why the whole string is passed, not a substring.
+/// boundaries of a run depends on it), which is why the whole string is passed, not a substring. How far that
+/// context reaches is explicit: [<see cref="ContextStart"/>, <see cref="ContextEnd"/>), the whole string unless the
+/// caller bounds it. Layout bounds it to the item's BiDi level run (UAX #9 section 3.5: shaping "is limited to
+/// characters within the same level run"): a LINE boundary is not a shaping-context boundary; a LEVEL-RUN boundary is.
 /// </summary>
 public readonly record struct ShapingRequest
 {
@@ -28,6 +31,16 @@ public readonly record struct ShapingRequest
 
     /// <summary>Number of UTF-16 code units in the run. Must not end in the middle of a surrogate pair.</summary>
     public required int Length { get; init; }
+
+    /// <summary>
+    /// First UTF-16 index the shaper may look at as context before the run; null = 0, the start of the string. At most
+    /// <see cref="Start"/>. Characters before it are not context - as if the text began there - yet every index, in
+    /// the request and in the result, stays absolute into <see cref="Text"/>; nothing is copied.
+    /// </summary>
+    public int? ContextStart { get; init; }
+
+    /// <summary>End (exclusive) of the context after the run; null = the end of the string. At least <see cref="Start"/> + <see cref="Length"/>.</summary>
+    public int? ContextEnd { get; init; }
 
     /// <summary>Explicit, always. It comes from BiDi resolution (<see cref="BidiRun.IsRightToLeft"/>), never from guessing.</summary>
     public required RunDirection Direction { get; init; }
@@ -84,6 +97,15 @@ public readonly record struct ShapingRequest
         if (SplitsSurrogatePair(Start) || SplitsSurrogatePair(Start + Length))
         {
             throw new ArgumentException("The run starts or ends in the middle of a surrogate pair. Runs are made of whole characters.", nameof(Start));
+        }
+
+        var contextStart = ContextStart ?? 0;
+        var contextEnd = ContextEnd ?? Text.Length;
+        if (contextStart < 0 || contextStart > Start) throw new ArgumentOutOfRangeException(nameof(ContextStart), ContextStart, "The context must start at or before the run, inside the text.");
+        if (contextEnd < Start + Length || contextEnd > Text.Length) throw new ArgumentOutOfRangeException(nameof(ContextEnd), ContextEnd, "The context must end at or after the run, inside the text.");
+        if (SplitsSurrogatePair(contextStart) || SplitsSurrogatePair(contextEnd))
+        {
+            throw new ArgumentException("The context starts or ends in the middle of a surrogate pair.", nameof(ContextStart));
         }
 
         if (Script is not null && (Script.Length != 4 || !Script.All(char.IsAsciiLetter)))

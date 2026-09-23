@@ -35,6 +35,11 @@
     <Compile Include="..\Reporting.Text.Tests\Support\SyntheticFont.cs" Link="Support\SyntheticFont.cs" />
   </ItemGroup>
 
+  <!-- Multi-line layout goldens (TextBoxGoldenTests): regenerate with UPDATE_GOLDENS=1 and review the diff. -->
+  <ItemGroup>
+    <Content Include="Goldens\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The pinned real font, for the integration tests (see tests/assets/fonts/README.md). -->
   <ItemGroup>
     <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -4,9 +4,10 @@ How a string from a report becomes positioned glyphs. This document is the map o
 the decision record behind it is [ADR-010](adr/ADR-010-text-stack-and-glyph-run-boundary.md).
 
 Status: **implemented** - paragraph BiDi resolution and per-line run ordering (BIDI-1), itemisation (ITEM-1),
-shaping of one item (TXT-2), static layout of one line into `DrawGlyphRun`s (LAY-1), and line breaking: UAX #14
-break opportunities plus width-constrained line selection (LB-1). The text layer is complete for one paragraph;
-stacking lines, components and pages belong to the report layout above it (LAY-2).
+shaping of one item (TXT-2), static layout of one line into `DrawGlyphRun`s (LAY-1), line breaking: UAX #14
+break opportunities plus width-constrained line selection (LB-1), and multi-line text layout: a range of text becomes
+a block of measured, positioned lines stacked vertically (LAY-2, §12). **LAY-2 performs multi-line text layout but not
+page pagination**: components, pages and page breaks belong to the report layout above it (PAG-1 and later).
 
 ## 1. The stages, and who owns each
 
@@ -32,11 +33,29 @@ Text (logical order, never modified)
   │   → glyph ids, advances, offsets, clusters (UAX #9 L3 and L4 happen here)
   ▼
 6. Glyph positioning              place shaped items; line box; alignment; baseline        ✅ Reporting.Layout
-      → DrawGlyphRun commands in the RenderedDocument                                         (section 6)
+  │   → one LaidOutLine: DrawGlyphRuns at final positions (points)                            (section 6)
+  ▼
+7. Vertical line stacking         next line's top = previous Bottom + LineGap               ✅ Reporting.Layout
+      → LaidOutTextBlock (TextBoxLayout)                                                      (section 12)
 ```
 
 Stages 2 to 5 **iterate**: to know whether a candidate line fits, the line breaker must itemise and shape it
-(see "Line breaking and shaping interact" in §4). Stage 1 and the itemiser's analysis are computed once per text.
+(see "Line breaking and shaping interact" in §4). Stage 1, the itemiser's analysis and the break opportunities are
+computed once per text box; the chosen candidate's shaping is placed as it is (§12).
+
+The canonical multi-line pipeline (LAY-2):
+
+```text
+Paragraph (logical text of the box)
+  ↓ BiDi                                   once per text box
+  ↓ LB opportunities (UAX #14)             once per text box
+  ↓ candidate width selection using shaping   per line: visual runs → itemisation → HarfBuzz, context = the level run
+  ↓ selected logical line                  absolute UTF-16 [start, length)
+  ↓ visual BidiRuns → itemisation → HarfBuzz  (the chosen candidate's shaped runs, not shaped again)
+  ↓ static horizontal layout               line box, alignment of the measured width, hanging trailing whitespace
+  ↓ vertical line stacking
+  ↓ LaidOutTextBlock
+```
 
 Two sentences that prevent most misunderstandings about this pipeline:
 
@@ -571,8 +590,8 @@ concurrent calls (the `ITextShaper` contract asks for it; `HarfBuzzTextShaper` p
 8. one DrawGlyphRun per shaped item, at (pen x, baseline), glyphs at final positions
 ```
 
-Each call resolves BiDi and itemises the whole text. A caller laying out many lines of one text repeats that work;
-LB-1, the first such caller, will hoist the per-text analysis. Measured with the ticket's strings it is microseconds.
+Each call resolves BiDi and itemises the whole text. A caller laying out many lines of one text should not call it
+per line: `TextBoxLayout` (§12) does that work once per text box and places each line with the same internal steps.
 
 ### Order on a line
 
@@ -659,6 +678,9 @@ report schema's logical `start` / `end` will be resolved to a physical value by 
 (`start` = `Right` for an RTL style), not here. No justification, no distributed alignment.
 
 ### Overflow
+
+`Width` is the line's MEASURED width: every advance except its trailing whitespace, which hangs (ADR-014, §12);
+`HangingWidth` is that whitespace's advance, drawn beyond the measured content on the paragraph's end side.
 
 When `Width > Area.Width` the line is laid out **at its real width** and says so: `Overflows` is true and `Overflow`
 is the excess in points. It is not wrapped (that is LB-1), not truncated, not scaled, not given an ellipsis, and not
@@ -815,10 +837,13 @@ The rule, per line from the current position:
    prohibited boundary is ever used, nothing is cut, and there is no emergency character-by-character breaking
    (ADR-013).
 
-Every source character belongs to exactly one line and counts toward its width: `"aaa "` is four characters wide, so
-at a width that holds three glyphs the smallest legal segment overflows. Nothing is trimmed, collapsed or normalised;
-a hanging-space policy would be a later, explicit decision. `UnsafeToBreak` plays no part: it says whether shaping
-can be *reused* across a boundary, not whether a break is legal, and LB-1 reuses no shaping.
+Every source character belongs to exactly one line. Every character counts toward its width except the line's
+**trailing whitespace, which hangs** - Reporting's layout policy (ADR-014, amending ADR-013 §4), informed by Unicode
+line-layout guidance (UAX #14 notes that spaces at the end of a line are ordinarily not measured for fit; it defines
+break opportunities, and line fitting is higher-level layout). For the characters UAX #9 rule L1 returns to the
+paragraph level at the end of the line: the characters stay in the source range; their glyphs and advances stay in the glyph runs (a SPACE has an advance and usually no ink - nothing is deleted); their width is excluded from fitting and alignment and reported as `HangingWidth`. So `"aaa "` fits where `"aaa"` fits. Leading whitespace is
+measured. Nothing is trimmed, collapsed or normalised. `UnsafeToBreak` plays no part: it says whether shaping can be
+*reused* across a boundary, not whether a break is legal, and LB-1 reuses no shaping.
 
 **Soft hyphen - V1 policy, a known capability limitation (not a Unicode conformance failure).** LB-1 implements
 Unicode SHY opportunity detection (layer A, conformant, reported as `ConditionalHyphen`), but V1 width layout
@@ -845,9 +870,9 @@ candidate is shaped from the line's start. Measured in Debug with HarfBuzz and A
 paragraph (77 characters, 2 lines) breaks in 0.9 ms, ten copies (779 characters, 20 lines) in 9.9 ms, a hundred
 (7,799 characters, 200 lines) in 88 ms - linear in the number of lines, about 0.45 ms per line; the UAX #14
 resolution alone is 0.05 / 0.44 / 3.0 ms. The known cost is elsewhere: `LayoutLine` still resolves BiDi and itemises
-the whole text per line, so laying out those 200 lines takes 1.3 s in Debug (0.3 s in Release) - quadratic in the
-text length. Hoisting the per-text analysis out of the per-line call is the first optimisation to make when a
-report needs it; the test bound for breaking the 779-character paragraph is 2 s.
+the whole text per line, so laying out those 200 lines that way takes 1.5 s in Debug (0.44 s in Release) -
+quadratic in the text length. LAY-2's `TextBoxLayout` hoists that work (§12): the same 200 lines now take 0.1 s. The
+test bound for breaking the 779-character paragraph is 2 s.
 
 **Diagnostics** (`LineBreakingIntegrationTests`, HarfBuzz + Amiri): the ticket's Arabic paragraph at 1000 / 200 / 120 /
 80 / 40 pt gives at least ⌈width of the whole paragraph ÷ width⌉ lines, every wrap after a space (words intact), no
@@ -954,9 +979,12 @@ procedure: [unicode/README.md](../unicode/README.md).
 | `UnicodeLineBreakDataTests` | The generated Line_Break table equals `DerivedLineBreak.txt` for every code point, and each flag equals its source file (`DerivedEastAsianWidth.txt`, `emoji-data.txt`, `DerivedGeneralCategory.txt`); the enum and the data know exactly the same 49 classes; spot checks including the Unicode 18 changes. |
 | `LineBreakConformanceTests` | Every case of `LineBreakTest.txt` (19,346) through the public API; prints executed / failed / skipped; fails on implausibly few cases. |
 | `LineBreakResolverTests` | The API contract: boundaries as next-line indices, sot/eot, every hard break with its length, CR LF never split, ranges inside a larger string, surrogate pairs, marks and ZWJ sequences, Thai without a dictionary, the everyday rules, the Unicode 18 hyphen cases, determinism. |
-| `LineBreakerTests` (layout project) | Width selection with the fake shaper: the required width matrix (wide, narrow, exact fit, one hair less, unbreakable overflow, mandatory before exhaustion, empty, trailing hard break, paragraphs incl. U+001C), the trailing-space and width-zero policies, logical order for RTL, offset ranges, every line laid out with the same fit decision, TAB refused. |
+| `LineBreakerTests` (layout project) | Width selection with the fake shaper: the required width matrix (wide, narrow, exact fit, one hair less, unbreakable overflow, mandatory before exhaustion, empty, trailing hard break, paragraphs incl. U+001C), the hanging-trailing-whitespace, leading-whitespace and width-zero policies, logical order for RTL, offset ranges, every line laid out with the same fit decision, TAB refused. |
 | `LineBreakingIntegrationTests` (layout project) | The Arabic paragraph and the mixed invoice line through HarfBuzz at several widths (§7, "Diagnostics"), and a timing sanity check. |
 | `Reporting.Layout.Tests`: `LineLayoutTests`, `SourceRangeTests`, `UnitConversionTests` | Static line layout (§6) with a **fake shaper** - one glyph per code point, fixed advances and metrics - so every expected coordinate is exact and no native code runs: alignment × direction, overflow, the line box from metrics (primary and fallback fonts), page order in both paragraph directions, items inside an RTL run, the caller-selected range and absolute indices, every paragraph separator and U+2028 as a trailing hard break, ranges across paragraphs or with a break inside refused, TAB refused, other controls passed through, the unit formula at eight sizes and with a 2048-unit em, final positions from recorded HarfBuzz marks, repeatability. |
+| `TextBoxLayoutTests` (layout project) | Multi-line layout (§12) with the fake shaper, exact coordinates: stacking by metrics and line gap, mixed-font line boxes with one baseline, mandatory breaks, empty lines, CR LF and every separator combination, hanging trailing whitespace in both directions and all alignments, leading whitespace, per-line alignment, long-token overflow, soft hyphen, surrogate pairs, offset ranges, empty text; the block's lines are exactly LB-1's ranges laid out exactly as LAY-1 lays them out, and placing them shapes nothing more than choosing them. |
+| `TextBoxIntegrationTests` (layout project) | The same with HarfBuzz, Amiri and synthetic fallback fonts: Latin, Arabic (joining checked word by word against the unbroken line) and mixed-BiDi wrapping, mixed fonts within a line and across a boundary, marks next to breaks, CR LF and empty lines without any .notdef, whitespace, long tokens, an Arabic word broken at a ZWSP shaped in context, soft hyphen, surrogate pairs, an offset range, and linear shaping work (counted, not timed). |
+| `TextBoxGoldenTests` (layout project) | Two exact multi-line layouts (the Arabic paragraph at 150 pt, the mixed invoice line at 100 pt) under `Goldens/`: tripwires for HarfBuzz, font and layout changes; regenerate with `UPDATE_GOLDENS=1` and review the diff. |
 | `TextPipelineIntegrationTests` (layout project) | The real pipeline end to end - BidiResolver, TextItemizer, HarfBuzz with the pinned Amiri and synthetic fallback fonts - on the ticket's three strings, Arabic marks, mixed fonts on one baseline, mixed items inside one RTL run (verified with the production APIs), an offset range, separators with a real font, and the runs going into a RenderedDocument that carries font identities only. |
 
 The conformance harness was checked by mutation when it was written: disabling N0, changing the bracket
@@ -978,14 +1006,15 @@ the generated table is numeric; the only right-to-left literal is the one senten
 
 ## 11. What this layer still needs (later tickets)
 
-- **Line breaking (UAX #14)** — own managed implementation, same data approach as BiDi (LB-1). It will use
-  `UnsafeToBreak` to decide between slicing a shaped run and reshaping.
 - **Script_Extensions** for shared punctuation at the start of a paragraph or after unrelated script (§4).
 - **Report layout** (LAY-2, next): `ReportDefinition` → `LineBreaker` → lines stacked at `Bottom + LineGap` →
   `RenderedDocument` - millimetres to points once, logical `start`/`end` to physical alignment, one page per
   template, components in paint order.
-- **Line-breaking performance**: reuse shaping across a line's candidates (`UnsafeToBreak` is the hint for it) and
-  hoist the per-text BiDi and itemisation out of `LayoutLine`'s per-line call. Only after measuring a need.
+- **Line-breaking performance**: reuse shaping across a line's candidates (shape the paragraph once and slice where
+  `UnsafeToBreak` allows, reshaping only around unsafe boundaries). Today a line shapes each of its candidates from its
+  start - O(candidates × line length), linear in the text (§12). Only after measuring a need.
+- **Line spacing beyond "normal"** (ADR-014 §3): a multiplier, "exactly", "at least" - when the schema needs one; the
+  place is the advance between lines in `TextBoxLayout`.
 - **Overflow and tailoring** (ADR-013): an explicit overflow policy for unbreakable content, dictionary segmentation
   for Thai/Lao/Khmer, locale-specific rules, hyphenation - all deliberately absent; the rule chain takes tailoring in
   front of it.
@@ -998,3 +1027,115 @@ the generated table is numeric; the only right-to-left literal is the one senten
   list as given.
 - **Tab stops and a control-character policy** (§6): TAB is refused, other controls are shaped as they are.
 - **Language and vertical alignment** from the report: the schema has neither yet (SCH work).
+
+## 12. Multi-line text layout (LAY-2)
+
+**LAY-2 performs multi-line text layout, not pagination.** A logical range of text, a `LineStyle` and an area become
+a `LaidOutTextBlock`: lines chosen by LB-1, each placed by LAY-1's machinery, stacked top to bottom, every glyph at its
+final position in points. Nothing here creates a page, splits a block, or moves text elsewhere (PAG-1).
+
+```csharp
+LaidOutTextBlock block = new TextBoxLayout(shaper).LayoutTextBox(text, start, length, style, new LineArea(left, top, availableWidth));
+block.Lines            // ImmutableArray<LaidOutLine>, top to bottom; never empty
+block.Width / .Height  // widest measured line; first top to last bottom
+block.Overflows / .Overflow
+foreach (var line in block.Lines) page.AddRange(line.GlyphRuns);   // DrawGlyphRuns, final positions
+```
+
+`LaidOutLine` is LAY-1's model, unchanged except that `Width` is the *measured* width and `HangingWidth` is new; a
+line inside a block is identical to the same range laid out alone with `LineLayout.LayoutLine` (tested).
+
+### The loop, and who owns what
+
+```text
+TextBoxLayout.LayoutTextBox
+  once:      TextAnalysis (BiDi of the whole string, itemisation analysis)  +  LineBreakResolver opportunities of the range
+  per line:  LineBreaker.SelectLine   → the chosen range + the chosen candidate's ShapedLine      (LB-1: legality + fit)
+             LineLayout.Place         → LaidOutLine: line box, alignment, DrawGlyphRuns            (LAY-1: positioning)
+             next top = line.Bottom + line.LineGap                                                  (LAY-2: stacking)
+```
+
+LB-1 is used, not duplicated: every legality decision comes from `LineBreakResolver`, every fit decision from
+`LineBreaker`'s rule; there is no character test for spaces in LAY-2. LAY-1 is used, not merged: the public
+`LayoutLine` and the block call the same `ShapeLine` and `Place`.
+
+**Paragraph model.** The block's range may hold several UAX #9 paragraphs (separators: LF, CR, CR LF as one unit,
+NEL, U+2029, U+001C..U+001E), each with its own base direction when the style says `Auto`; inside a paragraph, UAX #14
+hard breaks (VT, FF, U+2028) end lines too. A separator ends its line, stays in that line's source range
+(`SeparatorLength`) and is never shaped - no `.notdef` box. `"A\r\nB"` is two paragraphs and two lines, never three.
+An empty paragraph (`"Line 1\n\nLine 3"`) is a deliberate empty line with the primary font's box, a baseline and a
+source position; a final separator adds no empty line; empty text is one empty line.
+
+### Shaping context at line boundaries (ADR-014)
+
+**A line boundary is not a shaping-context boundary; a level-run boundary is.**
+
+Candidate and chosen lines are shaped as ranges of the original string, never as copies, and each request carries
+explicit context bounds (`ShapingRequest.ContextStart` / `ContextEnd`): the item's BiDi **level run** in the paragraph
+(`BidiResult.GetLevelRun`, UAX #9 BD7), so `contextStart >= levelRun.Start` and `contextEnd <= levelRun.End`. UAX #9 §3.5
+applies shaping after rule I2 and "limited to characters within the same level run" - on the paragraph, before lines
+exist. Hence:
+
+- **across a line boundary, context flows**: where a line breaks inside a joined word (after a ZERO WIDTH SPACE, which
+  is transparent to joining), the letters on both sides keep their joined forms. Measured with Amiri: shaped as
+  isolated substrings, `beh beh <ZWSP>` takes final forms and more than twice the width. After a space - the usual
+  break - context makes no difference;
+- **across a level-run boundary, it never does**: `beh <RLE> beh <PDF>` puts two Arabic letters, adjacent in backing
+  store, in different level runs (levels 1 and 3). The embedding controls are transparent to joining, so an unbounded
+  context would join them; bounded to their level runs, each takes its isolated form (tested, and the test fails if the
+  context is unbounded - mutation-checked, as is the reverse: clamping to the line breaks the ZWSP case).
+
+The HarfBuzz shaper passes the context span of the same string (a span, not a copy) and adds the span's start to the
+clusters, so every index stays absolute. An item that spans several paragraph level runs - only possible inside a
+line's trailing whitespace, which rule L1 moved to the paragraph level - gets the context from the first run's start
+to the last run's end. Limit: context reaches joining, not OpenType lookups that would span a break - across a ZWSP
+break the letters stay joined, but Amiri's pair variants of the unbroken word are not chosen. The chosen candidate's
+shaped runs are placed as they are, so the fit decision and the glyphs emitted are one and the same.
+
+**BiDi formatting controls** (LRE, RLE, PDF, LRO, RLO, LRI, RLI, FSI, PDI) stay in the source, its indices and the
+context; HarfBuzz renders these default-ignorable characters with a blank glyph - never `.notdef`, never ink (tested in
+both paragraph directions, wrapped and unwrapped).
+
+### Line metrics, spacing, stacking, alignment
+
+- **Metrics** per line, from LAY-1: the largest ascent, descent and line gap among the fonts on the line, the primary
+  font always included; never glyph ink. A fallback font that is taller makes its whole line taller; all runs of a
+  line share one baseline (`Top + Ascent`).
+- **Spacing**: "normal" only - a line advances by ascent + descent + line gap (ADR-014 §3).
+- **Stacking**: the first line box at the area's top; each next at the previous `Bottom + LineGap`; no gap after the
+  last line; `Height` = last `Bottom` − first `Top`. Deterministic: the same input gives the same doubles.
+- **Alignment** per line, physical, of the measured width: each line gets its own offset; direction does not imply
+  alignment.
+
+### Whitespace (ADR-014 §1)
+
+Trailing whitespace - the characters UAX #9 rule L1 returns to the paragraph level at the end of a line (spaces and
+other WS, isolate controls, BN) - **hangs**, by Reporting's layout policy (ADR-014), informed by Unicode line-layout
+guidance rather than mandated by it. Precisely: the characters keep their source range and their UAX #9 L1 line
+levels; their glyphs and advances stay in the glyph runs, with their clusters (a SPACE has an advance and usually no
+ink: absence of ink is not deletion); only their width is excluded from line fitting and alignment. It lies beyond the measured content on the paragraph's end side: right of `Right` for a
+left-to-right paragraph, left of `Left` for a right-to-left one (`HangingWidth`). Leading whitespace is content:
+measured and drawn. A line of whitespace only measures 0. No string is trimmed anywhere.
+
+### Overflow, soft hyphen, indices
+
+- **Unbreakable content** (`INV-AAAA…`): LB-1's rule - the smallest supported legal segment becomes the line and is
+  reported (`Overflows`, `Overflow`, and on the block); the loop always advances, nothing is cut, scaled or hyphenated.
+- **Soft hyphen**: LB-1's V1 policy (ADR-013 §7) - its break is never taken; an unbroken SHY is an invisible
+  zero-advance glyph (HarfBuzz); a word whose only breaks are soft hyphens overflows whole. Visible discretionary
+  hyphens are a future capability.
+- **Indices**: every line and run keeps absolute UTF-16 indices into the original string - for a range inside a larger
+  text too; surrogate pairs are never split (LB-1 works on code points).
+
+### Cost (measured, Debug, HarfBuzz + Amiri, 200 pt)
+
+| Text | Lines | `TextBoxLayout` | break, then `LayoutLine` per line (the pre-LAY-2 way) |
+|---|---|---|---|
+| 77 characters | 2 | 0.8 ms | 4.6 ms |
+| 779 characters | 20 | 8.4 ms | 22 ms |
+| 7,799 characters | 200 | 96 ms | 1,505 ms |
+
+Linear: about 0.5 ms per line (Release: 101 ms for the 200 lines; HarfBuzz dominates). What remains per line is
+shaping each candidate from the line's start, O(candidates × line length); `TextBoxIntegrationTests` checks that the
+shaped code units per laid-out code unit do not grow with the text. No substring is allocated per candidate. The
+next optimisation, when measured to matter: shape a paragraph once and reuse slices where `UnsafeToBreak` allows.

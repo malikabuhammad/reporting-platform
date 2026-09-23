@@ -16,6 +16,7 @@ public sealed class BidiResult
     private readonly byte[] _levels;
     private readonly byte[] _classes; // original Bidi_Class per position: rule L1 is defined on original types
     private readonly BidiParagraph[] _paragraphs;
+    private readonly int[] _levelRunStarts; // every index where a level run begins, in order, then Text.Length
 
     internal BidiResult(string text, byte[] levels, byte[] classes, BidiParagraph[] paragraphs)
     {
@@ -23,6 +24,19 @@ public sealed class BidiResult
         _levels = levels;
         _classes = classes;
         _paragraphs = paragraphs;
+
+        // Level runs (UAX #9 BD7) never cross a paragraph boundary; both halves of a surrogate pair share a level, so
+        // no run boundary falls inside one.
+        var starts = new List<int>();
+        var paragraph = 0;
+        for (var i = 0; i < levels.Length; i++)
+        {
+            while (paragraph + 1 < paragraphs.Length && paragraphs[paragraph + 1].Start <= i) paragraph++;
+            if (i == 0 || i == paragraphs[paragraph].Start || levels[i] != levels[i - 1]) starts.Add(i);
+        }
+
+        starts.Add(text.Length);
+        _levelRunStarts = [.. starts];
     }
 
     /// <summary>The text that was resolved, in logical order, exactly as it was passed in.</summary>
@@ -70,10 +84,51 @@ public sealed class BidiResult
         if (destination.Length < lineLength) throw new ArgumentException("The destination is shorter than the line.", nameof(destination));
 
         _levels.AsSpan(lineStart, lineLength).CopyTo(destination);
-        for (var i = lineLength - 1; i >= 0 && IsResetByL1((BidiClass)_classes[lineStart + i]); i--)
+        var trailing = GetTrailingWhitespaceStart(lineStart, lineLength);
+        destination[(trailing - lineStart)..lineLength].Fill(paragraph.Level);
+    }
+
+    /// <summary>
+    /// Where the line's TRAILING WHITESPACE starts, in the sense of UAX #9 rule L1: the absolute index of the first of
+    /// the whitespace, isolate formatting and X9-removed characters (and separators) at the end of the line, which
+    /// return to the paragraph level and therefore sit together at the paragraph's end edge of the line. The line's end
+    /// (<paramref name="lineStart"/> + <paramref name="lineLength"/>) when there is none; the line's start when the
+    /// whole line is such characters. The rule is the one <see cref="GetLineLevels"/> applies - one definition.
+    /// </summary>
+    public int GetTrailingWhitespaceStart(int lineStart, int lineLength)
+    {
+        ValidateLine(lineStart, lineLength);
+        var i = lineStart + lineLength;
+        while (i > lineStart && IsResetByL1((BidiClass)_classes[i - 1])) i--;
+        return i;
+    }
+
+    /// <summary>
+    /// The LEVEL RUN (UAX #9 BD7) containing <paramref name="index"/>: the contiguous LOGICAL source range, within its
+    /// paragraph, whose characters have the same resolved embedding level in <see cref="Levels"/> - the paragraph's
+    /// levels, before any line exists. This is the unit UAX #9 section 3.5 limits shaping to ("shaping … is limited to
+    /// characters within the same level run"), which is why layout bounds a shaper's context by it.
+    ///
+    /// NOT a visual run. The result is a <see cref="BidiRun"/> value because that type is exactly "a logical range with
+    /// one level", but it is not one of <see cref="GetVisualRuns"/>'s runs: those belong to a LINE (cut at its edges,
+    /// with rule L1's line levels for trailing whitespace) and come in VISUAL order; a level run belongs to the
+    /// paragraph and ignores lines. Absolute UTF-16 indices; boundaries are computed once, a lookup is O(log n).
+    /// </summary>
+    public BidiRun GetLevelRun(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Text.Length);
+
+        int low = 0, high = _levelRunStarts.Length - 2; // the last entry is the end of the text
+        while (low < high)
         {
-            destination[i] = paragraph.Level;
+            var middle = (low + high + 1) >>> 1;
+            if (_levelRunStarts[middle] <= index) low = middle;
+            else high = middle - 1;
         }
+
+        var start = _levelRunStarts[low];
+        return new BidiRun(start, _levelRunStarts[low + 1] - start, _levels[start]);
     }
 
     /// <summary>

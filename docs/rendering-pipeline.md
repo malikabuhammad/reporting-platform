@@ -2,10 +2,11 @@
 
 Status: the two contracts at the ends of the pipeline are **implemented** - `ReportDefinition`
 (`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the whole
-text layer for one paragraph ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-constrained line
-selection (`LineBreaker`, LB-1) and the layout of each chosen line into `DrawGlyphRun`s (`LineLayout`, LAY-1). Data
-binding, expressions, report/page layout, pagination and every exporter are still design only; where this document
-describes those, names are provisional.
+text layer ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-constrained line selection
+(`LineBreaker`, LB-1), the layout of each chosen line into `DrawGlyphRun`s (`LineLayout`, LAY-1), and multi-line text
+layout - a range of text into a block of stacked lines (`TextBoxLayout`, LAY-2). **LAY-2 performs multi-line text
+layout but not page pagination.** Data binding, expressions, report/page layout, pagination and every exporter are
+still design only; where this document describes those, names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -66,23 +67,30 @@ engine (architecture.md §4.2). The implementation lives in an infrastructure pr
 interface traffics in our own types only (font identity, glyph id, advance, offset) — never in a
 library's types (ADR-008).
 
-**Implemented so far (LAY-1, LB-1):** all five steps for one paragraph. `LineBreaker.BreakLines` (Reporting.Layout)
-chooses the logical line ranges - UAX #14 break opportunities from `LineBreakResolver` (Reporting.Text), candidates
-measured by the production shaping path, the furthest supported legal break that fits (a soft-hyphen break is
-reported but not taken until its presentation exists), overflow instead of illegal breaks -
-and `LineLayout.LayoutLine` lays each range out: BiDi runs, itemisation, shaping, a line box from font metrics,
-physical alignment, `DrawGlyphRun`s at final positions in points. The canonical order is therefore:
+**Implemented so far (LAY-1, LB-1, LAY-2):** all five steps for a text box. `TextBoxLayout.LayoutTextBox`
+(Reporting.Layout) runs BiDi, the itemisation analysis and UAX #14 once for the box; then, per line,
+`LineBreaker` chooses the logical range - candidates measured by the production shaping path, the furthest supported
+legal break that fits (a soft-hyphen break is reported but not taken until its presentation exists), overflow instead
+of illegal breaks, trailing whitespace hanging (Reporting's policy, ADR-014) - and `LineLayout` places that candidate's shaped runs: a line box from
+font metrics, physical alignment, `DrawGlyphRun`s at final positions in points; finally the lines are stacked. The
+canonical order is therefore:
 
 ```text
-logical paragraph
-  ↓ UAX #14 break opportunities                       (Reporting.Text.LineBreaking)
-  ↓ width-aware legal line selection                   (Reporting.Layout.LineBreaker)
-  ↓ for each selected LOGICAL line:
-      BiDi resolution → visual runs → itemisation → HarfBuzz → positioning   (Reporting.Layout.LineLayout)
+Paragraph
+  ↓ BiDi                                             once per text box      (Reporting.Text.Bidi)
+  ↓ LB opportunities (UAX #14)                       once per text box      (Reporting.Text.LineBreaking)
+  ↓ candidate width selection using shaping          per line               (Reporting.Layout.LineBreaker)
+  ↓ selected logical line
+  ↓ visual BidiRuns → itemisation → HarfBuzz         the chosen candidate's shaping, reused
+  ↓ static horizontal layout                                                (Reporting.Layout.LineLayout)
+  ↓ vertical line stacking                                                  (Reporting.Layout.TextBoxLayout)
+  ↓ LaidOutTextBlock
 ```
 
-Line breaking happens in logical order, before BiDi; no visual string is ever split. Nothing about components,
-pages, stacking or millimetres exists yet. text-layout.md §6 and §7 have the rules.
+Line breaking happens in logical order, before per-line reordering; no visual string is ever split, and every line is
+shaped with context bounded by its BiDi level run, not by the line (ADR-014): a line boundary is not a
+shaping-context boundary; a level-run boundary is. Nothing about components, pages or millimetres exists yet: the
+block reports its height and never splits across pages. text-layout.md §6, §7 and §12 have the rules.
 
 Consequence: measuring and drawing use *the same shaped glyphs*. The engine does not measure with
 one library and hope the exporter's text drawing comes out the same width.
@@ -135,9 +143,10 @@ Each future feature is then a local rule in that negotiation, not a new pass ove
 The first implementation (hello world) has exactly one rule: everything is static and fits. The
 *shape* above is what must be respected, so that rule two does not require deleting rule one.
 
-*Not started.* LAY-1 deliberately stopped below this: it produces the glyph runs of one line for a caller that
-assembles pages. Measured text is positioned relative to the area the caller gives, so a page layout can place a line
-without laying it out again.
+*Not started* (PAG-1). LAY-2 deliberately stops below this: it produces one continuous `LaidOutTextBlock` - lines
+with their heights, baselines and glyph runs - and never decides that text continues on another page. That block is
+the input pagination needs to answer "what part of you fits": a growing text box can split between its lines, whose
+source ranges and vertical metrics are already known, without laying them out again.
 
 ## 5. Command emission, and why it is a separate step
 

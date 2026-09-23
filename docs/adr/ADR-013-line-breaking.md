@@ -3,7 +3,8 @@
 ## Status
 
 Accepted — 2026-09-23 (ticket LB-1). Refines ADR-010 (which decided that the Unicode algorithms are our own code)
-and ADR-011 (the rendered model stays untouched). Supersedes nothing.
+and ADR-011 (the rendered model stays untouched). Supersedes nothing. Section 4 is amended by ADR-014 (accepted,
+LAY-2): trailing whitespace hangs instead of counting toward the width.
 
 ## Context
 
@@ -67,6 +68,11 @@ overflow policy (`overflow-wrap`-style); it will be a separate, visible decision
 
 Line ranges tile the text exactly; nothing is trimmed, collapsed or normalised, and a trailing space counts toward
 the line's width because the line will be drawn with it. Hanging trailing spaces would be an explicit later policy.
+
+*Amended by ADR-014 (LAY-2, accepted):* that later policy is now decided, as Reporting's own layout policy - not a
+requirement of UAX #14, which defines break opportunities and gives display guidance. A line's trailing whitespace
+(UAX #9 L1's set) hangs: it stays in the range with its glyphs and advances, but its width is excluded from fitting and
+alignment (`HangingWidth`). Tiling and "nothing is trimmed" stand.
 
 ### 5. Fitting is measured by the code that renders
 

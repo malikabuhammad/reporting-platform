@@ -70,10 +70,13 @@ public readonly record struct BrokenLine(int Start, int Length, BreakKind BreakK
 ///      reported as overflowing. Nothing is broken at a prohibited boundary, nothing is cut, no emergency
 ///      character-by-character breaking exists (a later, explicit tailoring may add it).
 ///
-/// WIDTH is the shaped advance width of the whole candidate range except its trailing structural break - every source
-/// character counts, including trailing spaces: the text is literal source content, nothing is trimmed, collapsed or
-/// normalised (a policy for hanging trailing spaces would be an explicit later decision). Widths are what LAY-1 will
-/// render, not estimates from character counts.
+/// WIDTH is the shaped advance width of the candidate range without its trailing structural break and without its
+/// TRAILING WHITESPACE, which hangs - Reporting's layout policy (ADR-014), informed by Unicode line-layout guidance
+/// (UAX #14 notes that spaces at the end of a line are ordinarily not measured for fit; line fitting itself is
+/// higher-level layout, not something UAX #14 prescribes). UAX #9 rule L1 defines which characters those are
+/// (<see cref="Text.Bidi.BidiResult.GetTrailingWhitespaceStart"/>). They stay in the line's range and their glyphs and
+/// advances are emitted; nothing is trimmed, collapsed or normalised. Every other character -
+/// leading spaces included - counts. Widths are what LAY-1 renders, not estimates from character counts.
 ///
 /// SOFT HYPHEN (V1 policy, a known capability limitation - not a conformance failure). A break after U+00AD is legal
 /// and layer A reports it (<see cref="LineBreakKind.ConditionalHyphen"/>), but it is NOT a candidate here. Taking it may
@@ -91,8 +94,9 @@ public readonly record struct BrokenLine(int Start, int Length, BreakKind BreakK
 /// <see cref="LineLayout"/>. Nothing here is reordered or reversed.
 ///
 /// COST. Every candidate of a line is shaped from the line's start, so a line with m candidates and L characters costs
-/// O(m × L) shaping; BiDi and itemisation of the text are done once per call. Correct first; reuse of shaping across
-/// candidates is a later optimisation. TAB is rejected, as in <see cref="LineLayout"/>.
+/// O(m × L) shaping - bounded by the candidates that fit plus one, never by the paragraph; BiDi and itemisation of the
+/// text are done once per call. Reuse of shaping ACROSS candidates is a later optimisation (UnsafeToBreak is its hint).
+/// TAB is rejected, as in <see cref="LineLayout"/>.
 /// </summary>
 public sealed class LineBreaker
 {
@@ -131,41 +135,63 @@ public sealed class LineBreaker
 
         // Once per call: the paragraph structure and levels (UAX #9), the per-text itemisation analysis, and every
         // legal break opportunity of the range (UAX #14).
-        var bidi = BidiResolver.Resolve(text, style.Direction);
-        var itemizer = new TextItemizer(text, style.Fonts);
+        var analysis = new TextAnalysis(text, style);
         var opportunities = LineBreakResolver.Resolve(text, start, length).Opportunities;
 
         var lines = ImmutableArray.CreateBuilder<BrokenLine>();
-        var position = start;
-        var cursor = 0; // the first opportunity after position
-        while (position < end)
+        for (var position = start; position < end;)
         {
-            var paragraph = bidi.GetParagraphAt(position);
-            var paragraphEnd = Math.Min(paragraph.End, end);
-            while (cursor < opportunities.Length && opportunities[cursor].Index <= position) cursor++;
-
-            BrokenLine? chosen = null;
-            foreach (var candidate in Candidates(opportunities, cursor, position, paragraph, paragraphEnd, end))
-            {
-                var contentLength = candidate.End - candidate.StructuralLength - position;
-                var measured = _layout.MeasureWidth(bidi, itemizer, position, contentLength, style.FontSize);
-                if (measured <= width)
-                {
-                    chosen = new BrokenLine(position, candidate.End - position, candidate.Kind, false);
-                    if (candidate.IsFinal) break;
-                    continue;
-                }
-
-                // Too wide. Keep the furthest that fitted; if nothing fitted, the smallest legal segment overflows.
-                chosen ??= new BrokenLine(position, candidate.End - position, candidate.Kind, true);
-                break;
-            }
-
-            lines.Add(chosen!.Value);
-            position = chosen.Value.End;
+            var line = SelectLine(analysis, opportunities, end, position, width).Line;
+            lines.Add(line);
+            position = line.End;
         }
 
         return lines.DrainToImmutable();
+    }
+
+    /// <summary>
+    /// The rule above, for the ONE line that starts at <paramref name="position"/> (&lt; <paramref name="end"/>): the chosen
+    /// range, the length of the structural break that ends it, and the chosen candidate's shaping - which the caller
+    /// places as it is (<see cref="TextBoxLayout"/>), so the glyphs a line was measured with are the glyphs it is drawn
+    /// with and nothing is shaped twice.
+    /// </summary>
+    internal SelectedLine SelectLine(TextAnalysis analysis, ImmutableArray<LineBreakOpportunity> opportunities, int end, int position, double width)
+    {
+        var paragraph = analysis.Bidi.GetParagraphAt(position);
+        var paragraphEnd = Math.Min(paragraph.End, end);
+        var cursor = FirstAfter(opportunities, position);
+
+        SelectedLine? chosen = null;
+        foreach (var candidate in Candidates(opportunities, cursor, position, paragraph, paragraphEnd, end))
+        {
+            var shaped = _layout.ShapeLine(analysis, position, candidate.End - candidate.StructuralLength - position);
+            if (shaped.Width <= width)
+            {
+                chosen = new SelectedLine(new BrokenLine(position, candidate.End - position, candidate.Kind, false), candidate.StructuralLength, shaped);
+                if (candidate.IsFinal) break;
+                continue;
+            }
+
+            // Too wide. Keep the furthest that fitted; if nothing fitted, the smallest legal segment overflows.
+            chosen ??= new SelectedLine(new BrokenLine(position, candidate.End - position, candidate.Kind, true), candidate.StructuralLength, shaped);
+            break;
+        }
+
+        return chosen!;
+    }
+
+    /// <summary>Index of the first opportunity whose boundary lies after <paramref name="position"/> (binary search: they are in increasing order).</summary>
+    private static int FirstAfter(ImmutableArray<LineBreakOpportunity> opportunities, int position)
+    {
+        int low = 0, high = opportunities.Length;
+        while (low < high)
+        {
+            var middle = (low + high) >>> 1;
+            if (opportunities[middle].Index <= position) low = middle + 1;
+            else high = middle;
+        }
+
+        return low;
     }
 
     /// <summary>
@@ -203,3 +229,6 @@ public sealed class LineBreaker
     /// <param name="IsFinal">A line cannot extend past this candidate.</param>
     private readonly record struct Candidate(int End, int StructuralLength, BreakKind Kind, bool IsFinal);
 }
+
+/// <summary>A line chosen by <see cref="LineBreaker.SelectLine"/>: its range, the structural break at its end (UTF-16 units), and its shaping.</summary>
+internal sealed record SelectedLine(BrokenLine Line, int SeparatorLength, ShapedLine Shaped);

@@ -37,6 +37,7 @@ public sealed class LaidOutLine
         LineArea area,
         double left,
         double width,
+        double hangingWidth,
         double ascent,
         double descent,
         double lineGap,
@@ -50,6 +51,7 @@ public sealed class LaidOutLine
         Area = area;
         Left = left;
         Width = width;
+        HangingWidth = hangingWidth;
         Ascent = ascent;
         Descent = descent;
         LineGap = lineGap;
@@ -86,14 +88,31 @@ public sealed class LaidOutLine
     /// <summary>The space the line was given.</summary>
     public LineArea Area { get; }
 
-    /// <summary>Where the line's content starts: the left end of the first run. Alignment has been applied; with overflow it can lie left of <see cref="Area"/>.</summary>
+    /// <summary>
+    /// Where the line's measured content starts. Alignment has been applied; with overflow it can lie left of
+    /// <see cref="Area"/>. In a right-to-left paragraph the hanging trailing whitespace lies left of it.
+    /// </summary>
     public double Left { get; }
 
-    /// <summary>Where the line's content ends: <see cref="Left"/> + <see cref="Width"/>.</summary>
+    /// <summary>Where the line's measured content ends: <see cref="Left"/> + <see cref="Width"/>. In a left-to-right paragraph the hanging trailing whitespace lies right of it.</summary>
     public double Right => Left + Width;
 
-    /// <summary>The real width of the line: the sum of its runs' advance widths. Never reduced to fit; see <see cref="Overflow"/>.</summary>
+    /// <summary>
+    /// The MEASURED width of the line: the sum of its glyphs' advances except those of the trailing whitespace, which
+    /// hangs (<see cref="HangingWidth"/>). This is the width that is aligned and compared with the area; it is never
+    /// reduced to fit - see <see cref="Overflow"/>.
+    /// </summary>
     public double Width { get; }
+
+    /// <summary>
+    /// The advance of the line's TRAILING WHITESPACE - the characters UAX #9 rule L1 returns to the paragraph level at the
+    /// end of the line (spaces and other whitespace, isolate controls, BN) - which HANGS beyond the measured content, on
+    /// the paragraph's end side (right of <see cref="Right"/> for a left-to-right paragraph, left of <see cref="Left"/>
+    /// for a right-to-left one). Reporting's layout policy (ADR-014), informed by Unicode line-layout guidance: the
+    /// characters stay in the source range; their glyphs and advances stay in the glyph runs (a SPACE has an advance and
+    /// usually no ink - nothing is deleted); only their width is excluded from fitting and alignment, and reported here.
+    /// </summary>
+    public double HangingWidth { get; }
 
     /// <summary>Top of the line box, as given.</summary>
     public double Top => Area.Top;
@@ -117,7 +136,7 @@ public sealed class LaidOutLine
 
     // ---- overflow
 
-    /// <summary>True when the line is wider than the width it was given. The line is still laid out in full, at its real width.</summary>
+    /// <summary>True when the line's measured width exceeds the width it was given. The line is still laid out in full, at its real width.</summary>
     public bool Overflows => Width > Area.Width;
 
     /// <summary>By how many points the line exceeds the width it was given; 0 when it fits.</summary>

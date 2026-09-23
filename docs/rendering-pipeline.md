@@ -1,11 +1,11 @@
 # Rendering Pipeline
 
 Status: the two contracts at the ends of the pipeline are **implemented** - `ReportDefinition`
-(`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the text
-layer up to the static layout of one line ([text-layout.md](text-layout.md): `Reporting.Layout`, LAY-1, lays out a
-caller-selected line into `DrawGlyphRun`s; **it does not break lines**). Data binding, expressions, line breaking,
-report/page layout, pagination and every exporter are still design only; where this document describes those,
-names are provisional.
+(`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the whole
+text layer for one paragraph ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-constrained line
+selection (`LineBreaker`, LB-1) and the layout of each chosen line into `DrawGlyphRun`s (`LineLayout`, LAY-1). Data
+binding, expressions, report/page layout, pagination and every exporter are still design only; where this document
+describes those, names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -66,10 +66,23 @@ engine (architecture.md §4.2). The implementation lives in an infrastructure pr
 interface traffics in our own types only (font identity, glyph id, advance, offset) — never in a
 library's types (ADR-008).
 
-**Implemented so far (LAY-1):** steps 1-3 and 5 for ONE line whose range the caller supplies - `LineLayout.LayoutLine`
-in `Reporting.Layout`: BiDi runs, itemisation, shaping, a line box from font metrics, physical alignment in a given
-width, overflow reported, `DrawGlyphRun`s at final positions in points. Step 4 does not exist: no line breaking, and
-nothing about components, pages or millimetres either. text-layout.md §6 has the rules.
+**Implemented so far (LAY-1, LB-1):** all five steps for one paragraph. `LineBreaker.BreakLines` (Reporting.Layout)
+chooses the logical line ranges - UAX #14 break opportunities from `LineBreakResolver` (Reporting.Text), candidates
+measured by the production shaping path, the furthest supported legal break that fits (a soft-hyphen break is
+reported but not taken until its presentation exists), overflow instead of illegal breaks -
+and `LineLayout.LayoutLine` lays each range out: BiDi runs, itemisation, shaping, a line box from font metrics,
+physical alignment, `DrawGlyphRun`s at final positions in points. The canonical order is therefore:
+
+```text
+logical paragraph
+  ↓ UAX #14 break opportunities                       (Reporting.Text.LineBreaking)
+  ↓ width-aware legal line selection                   (Reporting.Layout.LineBreaker)
+  ↓ for each selected LOGICAL line:
+      BiDi resolution → visual runs → itemisation → HarfBuzz → positioning   (Reporting.Layout.LineLayout)
+```
+
+Line breaking happens in logical order, before BiDi; no visual string is ever split. Nothing about components,
+pages, stacking or millimetres exists yet. text-layout.md §6 and §7 have the rules.
 
 Consequence: measuring and drawing use *the same shaped glyphs*. The engine does not measure with
 one library and hope the exporter's text drawing comes out the same width.

@@ -1,9 +1,9 @@
 # Unicode data
 
 Everything the engine knows about Unicode character properties comes from the files in this folder —
-never from the .NET runtime, the operating system or ICU. That is what makes **BiDi level resolution** and
-**script itemisation** deterministic: the same input gives the same levels and the same shaping items on
-Windows, Linux and macOS, today and after a runtime upgrade.
+never from the .NET runtime, the operating system or ICU. That is what makes **BiDi level resolution**,
+**script itemisation** and **line breaking** deterministic: the same input gives the same levels, the same shaping
+items and the same break opportunities on Windows, Linux and macOS, today and after a runtime upgrade.
 
 This guarantee covers our own algorithms only. Shaping — including bidi mirroring of brackets (rule L4),
 composition and mark reordering — is done by HarfBuzz with HarfBuzz's own Unicode data and the selected font,
@@ -29,6 +29,13 @@ boundary" in `docs/text-layout.md`.
 | `PropertyValueAliases.txt` | `PropertyValueAliases.txt` | the ISO 15924 code of each script (`sc ; Arab ; Arabic`) - the form HarfBuzz and OpenType expect | `06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd` |
 | `DerivedGeneralCategory.txt` | `extracted/DerivedGeneralCategory.txt` | itemisation class: Mark (Mn, Mc, Me), Transparent (Cf, Cc, Zl, Zp), Other | `d6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94` |
 | `BidiCharacterTest.txt` | `BidiCharacterTest.txt` | conformance test, 91,707 cases | `045b24d2c8ab066951bd32fe8c6b4de34647f72b5b1c7df0265f24ab53573e01` |
+| `DerivedLineBreak.txt` | `extracted/DerivedLineBreak.txt` | `Line_Break` of every code point (UAX #14), **including the `@missing` defaults** (unassigned code points in the ideographic blocks are ID, in the currency block PR) | `e015a6d4bde8dd0f8b72bf15ac9a4f588146ce6bc0bf8980e9dae8302cdbdc28` |
+| `DerivedEastAsianWidth.txt` | `extracted/DerivedEastAsianWidth.txt` | the `$EastAsian` set of UAX #14 (`East_Asian_Width` F, W or H; rules LB19a, LB30), with its `@missing` defaults | `f4c7bc4537a71e12452f6347ecbbc71c31cba21b5190c92be1ae296b0ef32b09` |
+| `emoji-data.txt` | `emoji/emoji-data.txt` | `Extended_Pictographic` (rule LB30b); the file's other properties are not read | `80d00f8e616a0ef27fd6b8de3b758c06383b5d917e2977709578e68baf733bf1` |
+| `LineBreakTest.txt` | `auxiliary/LineBreakTest.txt` | conformance test, 19,346 cases (default rules) | `fd9ff9eca411080085b41471bba79ae19d9db2e16924f9770b8509f1affd3f95` |
+
+`DerivedGeneralCategory.txt` (above) also serves line breaking: Mn/Mc for rule LB1, Pi/Pf for LB15a/b and LB19, Cn
+for LB30b.
 
 Why `DerivedBidiClass.txt` rather than `UnicodeData.txt`: the derived file lists the property for the
 whole code space with its defaults spelled out. Deriving the defaults ourselves from block ranges is
@@ -58,10 +65,19 @@ dotnet run unicode/GenerateBidiData.cs -- 18.0.0
 dotnet run unicode/GenerateScriptData.cs -- 18.0.0
 ```
 
-Both are single-file .NET apps (no project, not in the solution; development-time tools, not part of the
+```bash
+dotnet run unicode/GenerateLineBreakData.cs -- 18.0.0
+```
+
+All three are single-file .NET apps (no project, not in the solution; development-time tools, not part of the
 product). [`GenerateScriptData.cs`](GenerateScriptData.cs) writes
 `src/Reporting.Text/Itemization/UnicodeScriptData.g.cs`: the 179 ISO 15924 script codes, `Script` as 1,732
 contiguous ranges and the itemisation class as 704 ranges, in the same numeric, commented format as below.
+[`GenerateLineBreakData.cs`](GenerateLineBreakData.cs) writes `src/Reporting.Text/LineBreaking/UnicodeLineBreakData.g.cs`:
+`Line_Break` as 3,644 ranges (the raw property; rule LB1 is applied at run time) and, as 2,250 ranges, a flags byte
+with the six other facts the rules need (East_Asian_Width F/W/H, Extended_Pictographic, Cn, Mn/Mc, Pi, Pf). It
+refuses a `Line_Break` value it does not know - a new class needs a rule, not a table entry - and checks that
+`PropertyValueAliases.txt` and the `LineBreakClass` enum list exactly the same 49 classes.
 [`GenerateBidiData.cs`](GenerateBidiData.cs) reads the two BiDi property files and writes
 `src/Reporting.Text/Bidi/UnicodeBidiData.g.cs`:
 
@@ -78,28 +94,32 @@ The generators refuse files whose first line does not name the requested version
 
 ## What protects the generated file
 
-`tests/Reporting.Text.Tests/Bidi/UnicodeBidiDataTests.cs` and `.../Itemization/UnicodeScriptDataTests.cs` parse the
-Unicode files again, independently of the generators, and compare **every one of the 1,114,112 code points by
-name** (Bidi_Class, Script, itemisation class), plus every bracket. A test also requires the BiDi data and the
-script data to be the same Unicode version.
+`tests/Reporting.Text.Tests/Bidi/UnicodeBidiDataTests.cs`, `.../Itemization/UnicodeScriptDataTests.cs` and
+`.../LineBreaking/UnicodeLineBreakDataTests.cs` parse the Unicode files again, independently of the generators, and
+compare **every one of the 1,114,112 code points by name** (Bidi_Class, Script, itemisation class, Line_Break) and
+each line-break flag against its own source file, plus every bracket. A test also requires the BiDi, script and
+line-break data to be the same Unicode version.
 A stale, hand-edited or mis-numbered table fails the test run. A further test asks the runtime's
 normaliser (in tests only) whether the two hard-coded canonical bracket equivalences (U+2329 → U+3008,
 U+232A → U+3009) are still the complete list.
 
 ## Updating to a new Unicode version
 
-1. Read the "Modifications" section of the new UAX #9 revision. Data updates are mechanical; **rule changes
-   are not** and need code changes plus this checklist.
-2. `mkdir unicode/<version>` and download the seven files from `https://www.unicode.org/Public/<version>/ucd/`
+1. Read the "Modifications" sections of the new UAX #9 **and UAX #14** revisions. Data updates are mechanical;
+   **rule changes are not** and need code changes plus this checklist (Unicode 18's UAX #14 revision 57, for
+   example, changed rule LB12a and moved the soft hyphen to class HH).
+2. `mkdir unicode/<version>` and download the eleven files from `https://www.unicode.org/Public/<version>/ucd/`
    (`extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`, `BidiTest.txt`, `BidiCharacterTest.txt`, `Scripts.txt`,
-   `PropertyValueAliases.txt`, `extracted/DerivedGeneralCategory.txt`).
-   Refresh `LICENSE-UNICODE.txt` from `https://www.unicode.org/license.txt`.
-3. Run **both** generators for `<version>` and review the diffs of the two `.g.cs` files (new ranges, not a
+   `PropertyValueAliases.txt`, `extracted/DerivedGeneralCategory.txt`, `extracted/DerivedLineBreak.txt`,
+   `extracted/DerivedEastAsianWidth.txt`, `emoji/emoji-data.txt`, `auxiliary/LineBreakTest.txt`).
+   Refresh `LICENSE-UNICODE.txt` from `https://www.unicode.org/license.txt`. Record the SHA-256 of each file above.
+3. Run **all three** generators for `<version>` and review the diffs of the three `.g.cs` files (new ranges, not a
    rewrite). New scripts get new ids; ids are assigned in ISO-code order, so existing ones may shift - harmless,
-   they are never persisted.
-4. Update the expected version in `UnicodeBidiDataTests` and `UnicodeScriptDataTests`, the
-   table above, and `docs/text-layout.md`.
-5. `dotnet test`. Both conformance files must pass completely, with 0 skipped.
+   they are never persisted. A new `Line_Break` class stops the generator: add it to `LineBreakClass` and to the
+   rules first.
+4. Update the expected version in `UnicodeBidiDataTests`, `UnicodeScriptDataTests` and `UnicodeLineBreakDataTests`,
+   the table above, and `docs/text-layout.md`.
+5. `dotnet test`. All three conformance files must pass completely, with 0 skipped.
 6. Delete the old version folder in the same change. One version is pinned at a time.
 7. Tell whoever owns the shaping project: HarfBuzz carries its own Unicode data, and the two should not
    drift far apart. Glyph-level golden tests may change.

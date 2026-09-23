@@ -68,6 +68,28 @@ internal static class LayoutTestSupport
     /// <summary>Ticket: the mixed invoice line. 62 characters; the Arabic phrase is [25, 41).</summary>
     public static readonly string MixedInvoiceLine = "Invoice INV-2026-00125 - " + AlAmeel + " " + Ahmad + " " + Muhammad + " - Total 1,250.75 JOD";
 
+    /// <summary>
+    /// Ticket LB-1: "this is a long Arabic text that contains several words and must be split into more than one line
+    /// correctly". 16 words, 77 characters, spaces only between words.
+    /// </summary>
+    public static readonly string ArabicParagraph = string.Join(" ",
+        U(0x647, 0x630, 0x627),                       // hatha
+        U(0x646, 0x635),                              // nass
+        U(0x639, 0x631, 0x628, 0x64A),                // arabi
+        U(0x637, 0x648, 0x64A, 0x644),                // taweel
+        U(0x64A, 0x62D, 0x62A, 0x648, 0x64A),         // yahtawi
+        U(0x639, 0x644, 0x649),                       // ala
+        U(0x639, 0x62F, 0x629),                       // iddat
+        U(0x643, 0x644, 0x645, 0x627, 0x62A),         // kalimat
+        U(0x648, 0x64A, 0x62C, 0x628),                // wayajib
+        U(0x62A, 0x642, 0x633, 0x64A, 0x645, 0x647),  // taqseemuhu
+        U(0x625, 0x644, 0x649),                       // ila
+        U(0x623, 0x643, 0x62B, 0x631),                // akthar
+        U(0x645, 0x646),                              // min
+        U(0x633, 0x637, 0x631),                       // satr
+        U(0x628, 0x637, 0x631, 0x64A, 0x642, 0x629),  // bitareeqa
+        U(0x635, 0x62D, 0x64A, 0x62D, 0x629));        // saheeha
+
     // ---- layout
 
     /// <summary>Where lines go unless a test says otherwise: left 100, top 200, width 300 points.</summary>
@@ -87,6 +109,14 @@ internal static class LayoutTestSupport
     /// <summary>Lays out [start, start + length) of the text - the whole text by default - with the fake shaper.</summary>
     public static LaidOutLine LayoutOf(string text, LineStyle? style = null, LineArea? area = null, int start = 0, int? length = null) =>
         new LineLayout(Shaper()).LayoutLine(text, start, length ?? text.Length - start, style ?? Style(), area ?? DefaultArea);
+
+    /// <summary>
+    /// Breaks [start, start + length) of the text - the whole text by default - into lines of the given width, with the fake
+    /// shaper (5 pt per glyph). Returned as an array: Assert.Equal on two ImmutableArrays compares their backing arrays by
+    /// reference, not their elements.
+    /// </summary>
+    public static BrokenLine[] BreakOf(string text, double width, LineStyle? style = null, int start = 0, int? length = null) =>
+        [.. new LineBreaker(Shaper()).BreakLines(text, start, length ?? text.Length - start, style ?? Style(), width)];
 
     public static int[] GlyphIds(DrawGlyphRun run) => [.. run.Glyphs.ToArray().Select(g => g.GlyphId)];
 

@@ -43,23 +43,27 @@ public class SourceRangeTests
         Assert.DoesNotContain(3, Clusters(abc));
     }
 
-    public static TheoryData<string, int> Separators => new()
+    public static TheoryData<string, int> HardBreaks => new()
     {
-        { U(0x0A), 1 },       // LINE FEED
-        { U(0x0D), 1 },       // CARRIAGE RETURN
-        { U(0x0D, 0x0A), 2 }, // CR LF: one separator of two code units
-        { U(0x85), 1 },       // NEXT LINE
-        { U(0x2029), 1 },     // PARAGRAPH SEPARATOR
-        { U(0x1C), 1 },       // INFORMATION SEPARATOR FOUR
+        { U(0x0A), 1 },       // LINE FEED                  UAX #14 LF, BiDi paragraph separator
+        { U(0x0D), 1 },       // CARRIAGE RETURN            UAX #14 CR, BiDi paragraph separator
+        { U(0x0D, 0x0A), 2 }, // CR LF: one break of two code units
+        { U(0x85), 1 },       // NEXT LINE                  UAX #14 NL, BiDi paragraph separator
+        { U(0x2029), 1 },     // PARAGRAPH SEPARATOR        UAX #14 BK, BiDi paragraph separator
+        { U(0x2028), 1 },     // LINE SEPARATOR             UAX #14 BK only
+        { U(0x0B), 1 },       // LINE TABULATION            UAX #14 BK only
+        { U(0x0C), 1 },       // FORM FEED                  UAX #14 BK only
+        { U(0x1C), 1 },       // INFORMATION SEPARATOR FOUR  BiDi paragraph separator only (CM to UAX #14)
         { U(0x1D), 1 },       // INFORMATION SEPARATOR THREE
         { U(0x1E), 1 },       // INFORMATION SEPARATOR TWO
     };
 
     [Theory]
-    [MemberData(nameof(Separators))]
-    public void A_paragraph_separator_at_the_end_of_the_range_is_accepted_and_not_drawn(string separator, int length)
+    [MemberData(nameof(HardBreaks))]
+    public void A_structural_hard_break_at_the_end_of_the_range_is_accepted_and_not_drawn(string separator, int length)
     {
-        // Every character of Bidi_Class B. The separator belongs to the line's source range but produces no glyph.
+        // Every hard break either Unicode algorithm knows (UAX #14 mandatory breaks, UAX #9 paragraph separators). It
+        // belongs to the line's source range but produces no glyph.
         var text = "ab" + separator + "cd";
 
         var line = LayoutOf(text, start: 0, length: 2 + length);
@@ -83,6 +87,7 @@ public class SourceRangeTests
         Assert.Throws<ArgumentException>(() => layout.LayoutLine("ab\ncd", 0, 5, Style(), DefaultArea));
         Assert.Throws<ArgumentException>(() => layout.LayoutLine("ab\r\ncd", 0, 5, Style(), DefaultArea));
         Assert.Throws<ArgumentException>(() => layout.LayoutLine("ab" + U(0x2029) + "cd", 1, 3, Style(), DefaultArea));
+        Assert.Throws<ArgumentException>(() => layout.LayoutLine("ab" + U(0x0B) + "cd", 0, 5, Style(), DefaultArea)); // VT: a hard break to UAX #14, inside
 
         // Each paragraph on its own is a line.
         Assert.Equal("ab", Assert.Single(layout.LayoutLine("ab\ncd", 0, 3, Style(), DefaultArea).GlyphRuns).GetSourceString());
@@ -173,14 +178,14 @@ public class SourceRangeTests
 
     [Theory]
     [InlineData(0x01)] // START OF HEADING
-    [InlineData(0x0B)] // LINE TABULATION
-    [InlineData(0x0C)] // FORM FEED
+    [InlineData(0x1F)] // INFORMATION SEPARATOR ONE (not a paragraph separator, unlike U+001C..U+001E)
     [InlineData(0x7F)] // DELETE
     [InlineData(0x200B)] // ZERO WIDTH SPACE
     public void Other_control_characters_are_shaped_as_they_are_never_discarded_silently(int codePoint)
     {
         // No policy exists for these yet, and none is invented here: they reach the shaper unchanged (with a real font
         // that usually means glyph 0), and their indices stay in the line. A complete control policy is a later ticket.
+        // (VT and FF are not in this list any more: UAX #14 makes them hard breaks, and LB-1 made that authoritative.)
         var line = LayoutOf("a" + U(codePoint) + "b");
 
         var run = Assert.Single(line.GlyphRuns);

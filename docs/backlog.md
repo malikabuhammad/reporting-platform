@@ -16,12 +16,12 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 → LAY-2 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
-LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built);
-**LB-1** (line breaking) is the next ticket, and **LAY-2** (report layout: `ReportDefinition` → pages) is the part of
-the original LAY-1 that remains. LAY-2 depends on LAY-1 only - M1's text is one line - so the order of LB-1 and LAY-2 is open.
+LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built)
+and LB-1 added line breaking on top of it; **LAY-2** (report layout: `ReportDefinition` → lines → pages) is the part
+of the original LAY-1 that remains, and the next ticket.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -99,7 +99,7 @@ Unicode 18.0.0. Conformance: `BidiTest.txt` 770,241 / 770,241 and `BidiCharacter
 
 Outcome: neutral contracts in `Reporting.Text` (`Reporting.Text.Shaping`: `ITextShaper`, `ShapingRequest`,
 `ShapedRun`, `ShapedGlyph`, `FontFace`, `FontMetrics`, `GlyphBounds`) and the implementation
-`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §5 and §7.
+`Reporting.Text.HarfBuzz` (`HarfBuzzTextShaper`). Documented in [text-layout.md](text-layout.md) §5 and §8.
 Managed binding HarfBuzzSharp **14.2.1.201**, pinned exactly; native engine HarfBuzz **14.2.1** — two
 versions, checked independently. What later tickets should know:
 
@@ -135,23 +135,44 @@ described in [text-layout.md](text-layout.md) §4. What later tickets must know:
 - Side effect: generated Unicode tables are now `static readonly` arrays; the previous `ReadOnlySpan` properties
   allocated on every access in Debug builds (measured), including in BiDi resolution.
 
-### LB-1 — Line breaking (UAX #14) *(next ticket; outline)*
+### LB-1 — Line breaking (UAX #14) ✅ done (2026-09-23)
 
-Own managed implementation in `Reporting.Text`, same approach as BIDI-1 and ITEM-1: `LineBreak.txt` (plus the East
-Asian Width / emoji data the rules need) pinned under `unicode/18.0.0/`, a single-file generator, a committed table, a
-test comparing every code point with the source, and all of `LineBreakTest.txt` as the acceptance suite (executed /
-failed / skipped printed). Break *opportunities* are found in logical order; the *mandatory* breaks that BiDi does not
-know (U+2028 LINE SEPARATOR, and the paragraph separators as line ends) are part of the same pass, and LAY-1's minimal
-U+2028 rule (trailing: not drawn; inside: refused) then follows LB-1's classification.
+Outcome: `Reporting.Text.LineBreaking` (`LineBreakResolver`, `LineBreakResult`, `LineBreakOpportunity`,
+`LineBreakKind`) and `Reporting.Layout` (`LineBreaker`, `BrokenLine`, `BreakKind`); four more Unicode 18.0.0 files
+pinned under `unicode/18.0.0/` and a third generator; [ADR-013](adr/ADR-013-line-breaking.md) (accepted); described in
+[text-layout.md](text-layout.md) §7. Conformance: `LineBreakTest.txt` **19,346 / 19,346**, 0 skipped. What later
+tickets must know:
 
-Then the breaker itself, in `Reporting.Layout`: choose the line ranges for a given width and hand each to
-`LineLayout.LayoutLine` (LAY-1) - which stays the only thing that positions glyphs. Measuring a candidate line means
-taking its visual BidiRuns, itemising them and **shaping** the items (the shaped width is not the sum of nominal
-widths); `ShapedGlyph.UnsafeToBreak` decides between slicing an already shaped run and reshaping. The per-text BiDi
-result and `TextItemizer` analysis are computed once and reused across candidates and lines, which means hoisting
-them out of `LayoutLine`'s per-call work (an internal seam, not a public change). Lines are stacked at
-`previous.Bottom + previous.LineGap`; trailing whitespace at a line end returns to the paragraph level (already
-handled by `BidiResult.GetVisualRuns`). Out of scope: hyphenation, justification, tab stops.
+- **Two layers.** Legality (UAX #14, default rules, no tailoring) is in `Reporting.Text` and knows nothing about
+  fonts or widths; selection is in `Reporting.Layout` and measures candidates with the same shaping path
+  `LineLayout` renders with. `LineBreaker.BreakLines(text, start, length, style, width)` → `BrokenLine`s that
+  `LineLayout.LayoutLine` accepts as they are.
+- **Break indices are boundaries**: the absolute UTF-16 index where the next line starts; never inside a surrogate
+  pair; CR LF is one unit (`HardBreakLength` 2). Line breaking is done on the LOGICAL text; BiDi runs per chosen line.
+- **Policy** (ADR-013): the furthest supported legal break that fits; a mandatory break wins as soon as it is reached; if
+  nothing fits, the smallest legal segment overflows (`IsOverflowing`) - no prohibited boundary, no cut, no emergency
+  breaking; every source character belongs to a line and counts toward its width (trailing spaces included; nothing
+  is trimmed).
+- **Structural breaks are now UAX #14's** (BK: VT, FF, U+2028, U+2029; CR; LF; NL; CR LF) plus UAX #9's paragraph
+  separators (which add U+001C..U+001E); `LineLayout` delegates to them, so VT and FF - "shaped as they are" under
+  LAY-1's provisional rule - are hard breaks now. The paragraph wins where the two algorithms disagree.
+- **Unicode 18** (UAX #14 revision 57): U+00AD SOFT HYPHEN is HH, U+2012/U+2013 are BA, LB12a is `[^SP HY HH] × GL`;
+  the suite exercises both changes (reverting them fails 28 and 9 cases).
+- **LB1 default resolution, exactly** (requirement): AI, SG, XX → AL; SA with Mn/Mc → CM, other SA → AL; CJ →
+  NS; CB left unresolved for LB20. Focused tests per class, each first checking the unresolved class in the table.
+- **Soft hyphen = conditional break** (requirements, ADR-013 §7): layer A reports the Unicode-conformant
+  opportunity as `LineBreakKind.ConditionalHyphen`. **Known capability limitation (not a conformance failure):** V1
+  width selection does not take it - "the furthest SUPPORTED legal break whose complete presentation can be measured"
+  - because language/script-sensitive presentation is not implemented and `shape(source[..SHY])` would under-measure
+  (HarfBuzz makes SHY invisible and adds no hyphen). Words whose only breaks are soft hyphens overflow whole.
+  `BreakKind.ConditionalHyphen` is kept for the future capability and never produced in LB-1.
+- **Not done, by decision:** dictionary segmentation for Thai/Lao/Khmer, hyphenation (and the conditional-hyphen
+  presentation - a later ticket, per language/script), justification, tab stops
+  (TAB is still refused by layout), an overflow tailoring, shaping reuse across candidates (`UnsafeToBreak` is that
+  hint, not a legality rule), hoisting BiDi/itemisation out of `LayoutLine`'s per-line call.
+- **Cost:** O(m × L) shaping per line; measured in Debug with HarfBuzz, 0.9 / 9.9 / 88 ms to break 1 / 10 / 100
+  copies of the ticket's Arabic paragraph (2 / 20 / 200 lines). `LayoutLine` re-resolves BiDi and re-itemises the
+  whole text per line, which is quadratic (1.3 s to lay out those 200 lines): hoist it when a report needs it.
 
 Later (unspecified): itemisation and font fallback, style-linked fonts, shaping cache,
 Arabic-Indic digit substitution, justification/kashida.
@@ -182,8 +203,8 @@ know:
   `start` / `end` is LAY-2's to resolve. **Units:** one formula, `points = units × FontSize / UnitsPerEm`.
 - **Separators:** a structural hard break - a paragraph separator or U+2028 LINE SEPARATOR - at the end of the range
   is accepted and not drawn (its indices stay in the line); one inside the range is refused (more than one line);
-  TAB is refused (`NotSupportedException`); every other character is shaped as it is. The U+2028 rule is a minimal
-  compatibility rule, not UAX #14; LB-1 owns mandatory-break classification.
+  TAB is refused (`NotSupportedException`); every other character is shaped as it is. Since LB-1 the hard breaks are
+  UAX #14's (`LineBreakResolver`) plus UAX #9's paragraph separators; VT and FF became hard breaks with it.
 - **Fonts:** an `ItemizationContext` (ordered `FontFace`s + language) from the caller; the output names fonts by
   `FontResourceId` only. `Reporting.Rendering` is unchanged: identities, no bytes (ADR-011's question stays open).
   LAY-1 measured what answering it will cost: SHA-256 over a font file is 0.35 ms for the 431 KB Amiri, 26 ms for 20 MB.
@@ -191,7 +212,7 @@ know:
   test project supplies the Linux native HarfBuzz for its end-to-end tests.
 - Housekeeping done on the way: every `src` project now has a dependency test (Schema's was missing); two ITEM-1
   allocation tests that failed in about one full-solution run in four were made robust (best of three passes; cause
-  measured, text-layout.md §9).
+  measured, text-layout.md §10).
 
 ### LAY-2 — Report layout: ReportDefinition → RenderedDocument *(next after LB-1; specify then)*
 
@@ -199,11 +220,10 @@ The part of the original LAY-1 ticket that LAY-1 excluded: for each page templat
 each text component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end`
 resolved to `LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the
 ordered `FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), the component's
-text split into lines (by paragraph until LB-1; by LB-1 afterwards) and stacked from the component's top by
-`Bottom + LineGap`, `LineLayout` for each line, components in paint order, `new RenderedDocument(pages)`. Also
+text broken into lines by `LineBreaker` (LB-1) and stacked from the component's top by `Bottom + LineGap`,
+`LineLayout` for each line, components in paint order, `new RenderedDocument(pages)`. Also
 decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or in `Reporting.Core` /
-`Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. Depends on LAY-1 (and, for
-wrapping, LB-1); PDF-1's end-to-end test needs it.
+`Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. Depends on LAY-1 and LB-1; PDF-1's end-to-end test needs it.
 
 Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, shapes.
 

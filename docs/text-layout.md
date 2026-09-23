@@ -4,8 +4,9 @@ How a string from a report becomes positioned glyphs. This document is the map o
 the decision record behind it is [ADR-010](adr/ADR-010-text-stack-and-glyph-run-boundary.md).
 
 Status: **implemented** - paragraph BiDi resolution and per-line run ordering (BIDI-1), itemisation (ITEM-1),
-shaping of one item (TXT-2) and static layout of one caller-selected line into `DrawGlyphRun`s (LAY-1).
-**Planned** - line breaking (LB-1). **There is no line breaking yet: nothing decides where a line ends.**
+shaping of one item (TXT-2), static layout of one line into `DrawGlyphRun`s (LAY-1), and line breaking: UAX #14
+break opportunities plus width-constrained line selection (LB-1). The text layer is complete for one paragraph;
+stacking lines, components and pages belong to the report layout above it (LAY-2).
 
 ## 1. The stages, and who owns each
 
@@ -16,8 +17,8 @@ Text (logical order, never modified)
 1. Paragraph BiDi resolution      UAX #9  P1-P3, X1-X10, W1-W7, N0-N2, I1-I2, L1(1-3)     ✅ Reporting.Text
   │   → one embedding level per character
   ▼
-2. Logical line range             UAX #14 opportunities + measured widths                  ⏳ LB-1
-  │   → [start, length) in LOGICAL order                                                       (today: the CALLER chooses it)
+2. Logical line range             UAX #14 opportunities (Reporting.Text) + shaped widths    ✅ Reporting.Text + Reporting.Layout
+  │   → [start, length) in LOGICAL order                                                       (section 7)
   ▼
 3. Visual BidiRuns of the line    UAX #9  L1(4), L2                                        ✅ Reporting.Text
   │   → directional runs, left to right as they appear on the page
@@ -530,11 +531,9 @@ actually loaded; applications should log it at start-up and may compare it with
 
 ## 6. Stage 6: static line layout (LAY-1)
 
-> **LAY-1 lays out ONE line whose range the caller has already chosen. It does not perform line breaking.** Nothing in
-> the engine yet decides where a line ends - not the width of a box, not a word boundary. That is line breaking,
-> ticket LB-1, the next ticket. Until then a caller that has more text than fits on a line has no way to wrap it, and
-> that is deliberate: a "shape words until the width is full" loop here would be an undocumented line breaker that
-> LB-1 would have to replace. (A range may *end* with a hard break; it may not contain one - see "Separators".)
+> **`LineLayout` lays out ONE line whose range the caller has chosen. It does not perform line breaking.** Where a
+> line ends is decided by `LineBreaker` (§7), from UAX #14 break opportunities and shaped widths, and each chosen
+> range is handed here as it is. A range may *end* with one hard break; it may not contain one (see "Separators").
 
 `Reporting.Layout` references `Reporting.Text` and `Reporting.Rendering` only - no shaping library, no report schema
 (the report engine that reads a `ReportDefinition` is a later ticket and sits above this). One class does the work:
@@ -671,19 +670,20 @@ exporter support that draws it (RD-2). The overflow goes where the alignment imp
 
 Structural characters must not be drawn as glyphs - a font has no glyph for them (measured with Amiri: LF, CR, TAB,
 NEL and U+001C all shape to glyph 0, a visible box 364 units wide). Two rules exist, stated in layout and not hidden
-in the shaper, and the source text is never edited to apply them:
+in the shaper; the characters they concern come from the two Unicode algorithms, never from a list of our own, and
+the source text is never edited to apply them:
 
-| Character(s) | In the range | LAY-1 |
+| Character(s) | In the range | Layout |
 |---|---|---|
-| **Structural hard break**: a paragraph separator - Bidi_Class B: LF, CR, CR LF (one separator), NEL, U+2029, U+001C..U+001E - or U+2028 LINE SEPARATOR | at the **end**, once | **accepted, not drawn**: the units stay in the line's source range (`SeparatorLength`), no glyph run covers them; the same for a range that ends inside CR LF |
-| Structural hard break | anywhere else, or a second one before the end | **refused** (`ArgumentException`): the caller supplied more than one line |
-| TAB, U+0009 | anywhere in the content | **refused** (`NotSupportedException`, with the index): tab stops are not defined; deferred to a ticket of its own rather than invented |
-| every other character, including other controls (U+0001, VT, FF, DEL, ZWSP, ...) | anywhere | **shaped as it is** with whatever glyph the font has; never discarded silently. A complete control-character policy is deliberately not part of LAY-1 |
+| **Structural hard break**: a UAX #14 mandatory break - BK (VT, FF, U+2028, U+2029), CR, LF, NL, CR LF as one unit - from `LineBreakResolver`, or the separator that ends a UAX #9 paragraph (the same characters plus U+001C..U+001E) from `BidiParagraph.SeparatorLength` | at the **end**, once | **accepted, not drawn**: the units stay in the line's source range (`SeparatorLength`), no glyph run covers them; the same for a range that ends inside CR LF |
+| Structural hard break | anywhere else, or a second one before the end | **refused** (`ArgumentException`): the caller supplied more than one line. `LineBreaker` never produces such a range |
+| TAB, U+0009 | anywhere in the content | **refused** (`NotSupportedException`, with the index), in `LineLayout` and `LineBreaker` alike: UAX #14 classifies around it (BA), tab stops are not defined; deferred to a ticket of its own rather than invented |
+| every other character, including other controls (U+0001, U+001F, DEL, ZWSP, ...) | anywhere | **shaped as it is** with whatever glyph the font has; never discarded silently. A complete control-character policy is deliberately not part of this |
 
-U+2028 is the one hard break BiDi does not know: it is whitespace to UAX #9, so it lies *inside* a paragraph and
-`BidiParagraph.SeparatorLength` cannot report it; layout recognises the character itself. This is a minimal
-compatibility rule so that no glyph is ever produced for it - not UAX #14. LB-1 becomes the authoritative source of
-mandatory-break classification, and this rule then follows it.
+Since LB-1 the hard-break classification is `LineBreakResolver`'s (UAX #14), and LAY-1's provisional rule (paragraph
+separators plus U+2028) delegates to it; the one visible change is that VT and FF, "shaped as they are" before, are
+hard breaks now, as the standard says. Where the two algorithms disagree - U+001C..U+001E end a paragraph to UAX #9 but
+are class CM to UAX #14 - the paragraph wins, because a line never spans paragraphs.
 
 Indices are never renumbered: `"ABC\n" + arabic` laid out as `[4, 9)` gives clusters 8..4, exactly as in the string,
 and `"ABC" + U+2028 + "DEF"` laid out as `[4, 7)` gives clusters 4, 5, 6.
@@ -697,11 +697,165 @@ and no OS font is ever involved. The output names fonts by identity only (`FontR
 
 ### What LAY-1 does not do
 
-Line breaking (LB-1) · anything about components, pages, margins or millimetres (the report layout above) · tab stops ·
+Choosing where lines end (§7) · anything about components, pages, margins or millimetres (the report layout above) · tab stops ·
 a control-character policy beyond the table · clipping · vertical alignment (text is set from the line top; the
 schema has none yet) · a language from the report (the caller passes one; `"und"` otherwise) · justification.
 
-## 7. Determinism boundary
+## 7. Stage 2: line breaking (LB-1)
+
+Two questions, kept apart in two projects:
+
+```text
+logical text (never reordered, reversed, trimmed or copied)
+  │
+  ▼  A. Where may a line end, and where must it?     UAX #14                         Reporting.Text.LineBreaking
+  │     → LineBreakOpportunity[]: absolute UTF-16 boundaries, Allowed | ConditionalHyphen | Mandatory
+  ▼  B. Given a width, which legal end do we use?    shaped widths                   Reporting.Layout.LineBreaker
+  │     → BrokenLine[]: logical source ranges, why each ended, whether it overflows
+  ▼  for each chosen range: LineLayout.LayoutLine    BiDi → visual runs → itemisation → shaping → positioning (§6)
+```
+
+**Line breaking happens in logical order.** Ranges are chosen on the unreordered text; BiDi runs per chosen line,
+afterwards, inside `LayoutLine`. No visual string exists at any point.
+
+### A. Break opportunities: `LineBreakResolver` (Reporting.Text)
+
+```csharp
+LineBreakResult breaks = LineBreakResolver.Resolve(text);     // or Resolve(text, start, length): the range is its own text
+breaks.Opportunities          // ImmutableArray<LineBreakOpportunity>, increasing Index; never at Start (LB2), always at End (LB3)
+breaks.IsBreakOpportunity(i)  // O(1)
+```
+
+`LineBreakOpportunity(Index, Kind, HardBreakLength)`: `Index` is a **boundary** - the absolute UTF-16 index of the
+first code unit of the line that would start there (`"ABC DEF"` → 4) - and never lies inside a surrogate pair; `Kind`
+is `Allowed` (÷), `ConditionalHyphen` (÷ after a SOFT HYPHEN, below) or `Mandatory` (!); `HardBreakLength` is 1 or 2
+when a hard line break - BK, CR, LF, NL, or CR LF as one unit - ends just before the index, and 0 otherwise, including
+at the end of the text. The end of the range is always a mandatory opportunity (LB3); a hard break at the very end
+coincides with it.
+
+**LB1, the default resolution** - the one place where UAX #14 lets "criteria outside the scope of this algorithm"
+decide. There are none here (no locale, no dictionary, no object), so the standard's default table applies exactly:
+AI, SG and XX → AL; SA with General_Category Mn or Mc → CM, every other SA → AL; CJ → NS. CB has no row in that table
+and stays CB, for LB20 to break before and after it. Consequences, each pinned by a focused test that first checks the
+unresolved class in the table: `a§b` and a lone surrogate between letters do not break (AL, not ID); a Thai, Khmer or
+Myanmar mark stays with an ideograph before it (CM); a Thai, Lao or Khmer run without spaces has no break inside (AL
+× AL - no dictionary); a small kana cannot start a line after an ideograph (NS, not the "loose" Japanese ID);
+`a<U+FFFC>b` breaks on both sides of the object.
+
+**SOFT HYPHEN is a conditional break.** U+00AD is HH in Unicode 18, so the rules allow a break after it (never before
+it, and not after a word-initial one). Legally that break is like any other, but it is not an ordinary one: when the
+line does not break there, SHY is an invisible format character; when it does, the line end may need a visible
+presentation - a hyphen of some shape, a hyphen at the start of the next line, a spelling change ("tug<SHY>gummi" →
+"tugg- / gummi"), or nothing - which depends on language and script (UAX #14 §5.4). The resolver does not decide that;
+it reports the break as `ConditionalHyphen` so that no consumer can take it for an ordinary break (layer B does not
+select it in LB-1, see B). The kind comes from
+the character (SHY, with any marks LB9 attaches to it), not from the class: U+2010 HYPHEN is HH too and visible, so a
+break after it is `Allowed`. A break after the space that follows a SHY, the end of the text, and a hard break are not
+conditional. The conformance harness checks the kind of every opportunity in the suite independently (65 breaks after
+a soft hyphen in Unicode 18).
+
+The implementation is the Unicode 18.0.0 revision of UAX #14 (revision 57), rule by rule, in the order of the
+standard, in `LineBreakResolver.Analysis.Decide` so that it reads next to the specification: LB1 resolves AI, SG,
+XX → AL, SA → CM or AL by General_Category, CJ → NS, and leaves CB for LB20 (above); LB4-LB8a look at code points; LB9 and LB10 are applied
+structurally first - a base character with its combining marks and joiners is one *element*, an unattached mark is
+an AL element with the properties of U+0041 - and LB11-LB31 look at elements, the multi-element rules (LB15a/b,
+LB19a, LB20a, LB21a, LB25, LB28a, LB30a) served by three precomputed arrays (number chains, regional-indicator run
+lengths, the element before a run of spaces). Data: `Line_Break` from `DerivedLineBreak.txt` plus six flags -
+`$EastAsian` (East_Asian_Width F/W/H), Extended_Pictographic, Cn, Mn/Mc, Pi, Pf - generated into
+`UnicodeLineBreakData.g.cs` (§9). Default rules only: no tailoring, no locale, no dictionary segmentation (Thai, Lao
+and Khmer words are unbreakable inside, as the SA classes resolve to AL/CM), no hyphenation. Tailoring can be added
+later in front of the rule chain without rewriting it.
+
+**Unicode 18** (revision 57): U+00AD SOFT HYPHEN moved from BA to HH (Unambiguous Hyphen) - a break after a word-initial
+soft hyphen is no longer allowed (LB20a), nor after a Hebrew letter's soft hyphen before non-Hebrew (LB21a) -,
+U+2012 FIGURE DASH and U+2013 EN DASH moved from HH to BA, and LB12a became `[^SP HY HH] × GL`: no break between an
+EN DASH and a NO-BREAK SPACE. Focused tests cover them, and the suite exercises them: reverting the LB12a change fails
+9 cases, treating HH as BA fails 28.
+
+**Acceptance:** all **19,346** cases of `LineBreakTest.txt` pass, none skipped (`LineBreakConformanceTests` prints
+executed / passed / failed / skipped and fails on implausibly few cases). The harness was checked by mutation:
+weakening LB21 (481 failures), LB18 (7,255), LB30a (2), LB9 or the Unicode 18 rules each fails it.
+
+What it is not: not a grapheme segmenter (UAX #14's own CM and ZWJ rules decide, and the tests cover Arabic and Latin
+marks, emoji ZWJ sequences and supplementary characters); not a paragraph splitter (U+001C..U+001E are class CM here;
+UAX #9's paragraphs are a separate concept that layer B honours); not aware of TAB semantics (TAB is class BA; layout
+refuses it).
+
+### B. Width selection: `LineBreaker` (Reporting.Layout)
+
+```csharp
+ImmutableArray<BrokenLine> lines = new LineBreaker(shaper).BreakLines(text, start, length, style, width);
+foreach (var line in lines)
+    layout.LayoutLine(text, line.Start, line.Length, style, area);   // accepted as it is
+```
+
+`BrokenLine(Start, Length, BreakKind, IsOverflowing)`: a logical source range; `BreakKind` is `Wrap` (an allowed
+opportunity chosen for width), `Mandatory` (a hard break, or the end of a UAX #9 paragraph) or `EndOfText`; a fourth
+value, `ConditionalHyphen`, is reserved for the future conditional-break presentation and is **never produced in
+LB-1** (below). The lines tile the range exactly; an empty range is one empty line; a hard break at the end of the
+range ends the last line and starts no empty one; an empty paragraph (`"a\n\nb"`) is a line of its own.
+
+**Unicode line-break legality and visual break presentation are separate concerns.** Layer A answers the first, for
+every opportunity. Layer B may only take a break whose line it can measure *completely*, as it will be drawn - a
+**supported** break. The rule is: *choose the furthest supported legal break whose complete visual presentation can be
+measured and fits the available width* - not every legal Unicode opportunity regardless of whether its presentation
+exists. In LB-1 every opportunity is supported except a conditional break (a soft hyphen). Mandatory breaks remain
+mandatory.
+
+The rule, per line from the current position:
+
+1. the candidates are the supported opportunities ahead, in order, up to and including the first mandatory one - a
+   hard break, or the end of the paragraph or of the range (the paragraph end is a candidate even where UAX #14 has
+   none: U+001C..U+001E, including right after a soft hyphen);
+2. each candidate is measured by the production pipeline - the same `ShapeLine` that `LayoutLine` renders with - over
+   its content, i.e. without its trailing structural break; the walk stops at the first candidate that does not fit
+   (extending a line never makes it narrower: advances are not negative);
+3. the furthest candidate that fits ends the line; a mandatory candidate ends it as soon as it is reached;
+4. if not even the first candidate fits, the line is that smallest supported legal segment and is `IsOverflowing`. No
+   prohibited boundary is ever used, nothing is cut, and there is no emergency character-by-character breaking
+   (ADR-013).
+
+Every source character belongs to exactly one line and counts toward its width: `"aaa "` is four characters wide, so
+at a width that holds three glyphs the smallest legal segment overflows. Nothing is trimmed, collapsed or normalised;
+a hanging-space policy would be a later, explicit decision. `UnsafeToBreak` plays no part: it says whether shaping
+can be *reused* across a boundary, not whether a break is legal, and LB-1 reuses no shaping.
+
+**Soft hyphen - V1 policy, a known capability limitation (not a Unicode conformance failure).** LB-1 implements
+Unicode SHY opportunity detection (layer A, conformant, reported as `ConditionalHyphen`), but V1 width layout
+deliberately does **not** take SHY opportunities, because language/script-sensitive break presentation has not been
+implemented yet. Why measuring the source is not enough - measured with HarfBuzz 14.2.1 and Amiri at 12 pt:
+
+- an **unbroken** SHY is invisible and adds nothing: HarfBuzz turns this default-ignorable character into the font's
+  blank space glyph with zero advance, so `co<SHY>op` is exactly as wide as `coop` (22.86 pt, kerning unchanged);
+- a source range **broken** at the SHY, `co<SHY>`, shapes to exactly the width of `co` (10.92 pt): HarfBuzz shapes the
+  characters it is given and creates no hyphenation presentation - that is not its job. The real line end might need
+  a hyphen (U+2010 would add 4.43 pt here; other scripts use other shapes), a spelling change, or nothing (UAX #14
+  §5.4). A fit measured on the source would be a claim about a line that is not known.
+
+So a `ConditionalHyphen` opportunity is **not a candidate**: the line runs on to the next supported break; if a word's
+only breaks are soft hyphens and it does not fit, the word overflows whole (`IsOverflowing`) - never broken anywhere
+illegal instead, never broken at the SHY as if it were a zero-width break. The source is untouched either way.
+`BreakKind.ConditionalHyphen` stays in the model, unproduced, and layer A's `LineBreakResult` keeps every conditional
+opportunity visible for diagnostics. A future ticket adds the capability: conditional break → language/script-aware
+presentation (an inserted hyphen glyph, a spelling transformation, or no visible glyph) → re-measure the final line.
+Not in LB-1: no hyphenator, no hyphen-glyph provider, no dictionaries, no U+2010 insertion, no spelling changes.
+
+**Cost.** BiDi and itemisation once per call; shaping O(m × L) per line (m candidates, L characters), since every
+candidate is shaped from the line's start. Measured in Debug with HarfBuzz and Amiri at 200 pt: the ticket's Arabic
+paragraph (77 characters, 2 lines) breaks in 0.9 ms, ten copies (779 characters, 20 lines) in 9.9 ms, a hundred
+(7,799 characters, 200 lines) in 88 ms - linear in the number of lines, about 0.45 ms per line; the UAX #14
+resolution alone is 0.05 / 0.44 / 3.0 ms. The known cost is elsewhere: `LayoutLine` still resolves BiDi and itemises
+the whole text per line, so laying out those 200 lines takes 1.3 s in Debug (0.3 s in Release) - quadratic in the
+text length. Hoisting the per-text analysis out of the per-line call is the first optimisation to make when a
+report needs it; the test bound for breaking the 779-character paragraph is 2 s.
+
+**Diagnostics** (`LineBreakingIntegrationTests`, HarfBuzz + Amiri): the ticket's Arabic paragraph at 1000 / 200 / 120 /
+80 / 40 pt gives at least ⌈width of the whole paragraph ÷ width⌉ lines, every wrap after a space (words intact), no
+overflow, every character drawn exactly once, every line right-aligned at the given width with absolute clusters, lines
+stacked at `Bottom + LineGap`; the mixed invoice line at 200 / 120 / 70 pt gives two or more lines, none ending inside
+`INV-2026-00125` or `1,250.75`, every LTR run's glyphs in increasing cluster and X order, every character drawn once.
+
+## 8. Determinism boundary
 
 Our BiDi implementation is pinned to **Unicode 18.0.0** (tables generated from the Unicode Character
 Database and compiled in). **HarfBuzz contains its own Unicode-property implementation**, compiled into the
@@ -767,7 +921,7 @@ Other findings:
 Fonts supplied by customers are outside our pin by nature: the same report with a different font file is a
 different document. `FontFace.Id` (a content hash) makes that visible instead of silent.
 
-## 8. Unicode data
+## 9. Unicode data
 
 Unicode **18.0.0**, one version for everything we own, generated from the Unicode Character Database and
 committed; nothing is read from the .NET runtime or the operating system.
@@ -776,11 +930,12 @@ committed; nothing is read from the .NET runtime or the operating system.
 |---|---|---|---|
 | BiDi | Bidi_Class, Bidi_Paired_Bracket(+Type) | `DerivedBidiClass.txt`, `BidiBrackets.txt` | `GenerateBidiData.cs` → `Bidi/UnicodeBidiData.g.cs` |
 | Itemisation | Script; itemisation class from General_Category; paired brackets (shared with BiDi) | `Scripts.txt`, `PropertyValueAliases.txt`, `DerivedGeneralCategory.txt` | `GenerateScriptData.cs` → `Itemization/UnicodeScriptData.g.cs` |
+| Line breaking | Line_Break; East_Asian_Width F/W/H; Extended_Pictographic; General_Category Cn, Mn/Mc, Pi, Pf | `DerivedLineBreak.txt`, `DerivedEastAsianWidth.txt`, `emoji-data.txt`, `DerivedGeneralCategory.txt`, `PropertyValueAliases.txt` | `GenerateLineBreakData.cs` → `LineBreaking/UnicodeLineBreakData.g.cs` |
 
 Every table is verified against its source file for all 1,114,112 code points. Details, licence and update
 procedure: [unicode/README.md](../unicode/README.md).
 
-## 9. Tests
+## 10. Tests
 
 | Suite | What it establishes |
 |---|---|
@@ -796,6 +951,11 @@ procedure: [unicode/README.md](../unicode/README.md).
 | `AbsoluteClusterTests` (+ `ShapedRunContractTests` in `Reporting.Text.Tests`) | The cluster contract: ranges that do not start at zero, ligature and base+marks at an offset, supplementary characters before and inside the range, refusal to split surrogate pairs; and the neutral model rejecting run-relative, scalar-based, out-of-range and non-monotonic clusters with no shaping library involved. |
 | `ResourceOwnershipTests`, `DeterminismBoundaryTests` | Disposal, results outliving the shaper, forced GCs, 16 threads on one shaper, 100,000-call leak/speed sanity; the binding version and the native engine version checked independently, the library bringing no native-asset package while the executable supplies the Linux one, HarfBuzz's own Unicode data (script, mirroring, composition, combining classes), no HarfBuzz type in any public API, project reference rules. |
 | `BidiRobustnessTests` | 20,000 random hostile strings (unbalanced controls, lone surrogates, separators anywhere): never throws; runs tile each line exactly; pairs never split; deterministic; a 60,000-character paragraph resolves quickly. |
+| `UnicodeLineBreakDataTests` | The generated Line_Break table equals `DerivedLineBreak.txt` for every code point, and each flag equals its source file (`DerivedEastAsianWidth.txt`, `emoji-data.txt`, `DerivedGeneralCategory.txt`); the enum and the data know exactly the same 49 classes; spot checks including the Unicode 18 changes. |
+| `LineBreakConformanceTests` | Every case of `LineBreakTest.txt` (19,346) through the public API; prints executed / failed / skipped; fails on implausibly few cases. |
+| `LineBreakResolverTests` | The API contract: boundaries as next-line indices, sot/eot, every hard break with its length, CR LF never split, ranges inside a larger string, surrogate pairs, marks and ZWJ sequences, Thai without a dictionary, the everyday rules, the Unicode 18 hyphen cases, determinism. |
+| `LineBreakerTests` (layout project) | Width selection with the fake shaper: the required width matrix (wide, narrow, exact fit, one hair less, unbreakable overflow, mandatory before exhaustion, empty, trailing hard break, paragraphs incl. U+001C), the trailing-space and width-zero policies, logical order for RTL, offset ranges, every line laid out with the same fit decision, TAB refused. |
+| `LineBreakingIntegrationTests` (layout project) | The Arabic paragraph and the mixed invoice line through HarfBuzz at several widths (§7, "Diagnostics"), and a timing sanity check. |
 | `Reporting.Layout.Tests`: `LineLayoutTests`, `SourceRangeTests`, `UnitConversionTests` | Static line layout (§6) with a **fake shaper** - one glyph per code point, fixed advances and metrics - so every expected coordinate is exact and no native code runs: alignment × direction, overflow, the line box from metrics (primary and fallback fonts), page order in both paragraph directions, items inside an RTL run, the caller-selected range and absolute indices, every paragraph separator and U+2028 as a trailing hard break, ranges across paragraphs or with a break inside refused, TAB refused, other controls passed through, the unit formula at eight sizes and with a 2048-unit em, final positions from recorded HarfBuzz marks, repeatability. |
 | `TextPipelineIntegrationTests` (layout project) | The real pipeline end to end - BidiResolver, TextItemizer, HarfBuzz with the pinned Amiri and synthetic fallback fonts - on the ticket's three strings, Arabic marks, mixed fonts on one baseline, mixed items inside one RTL run (verified with the production APIs), an offset range, separators with a real font, and the runs going into a RenderedDocument that carries font identities only. |
 
@@ -816,15 +976,22 @@ in every pass (checked: 3.2 MB and 381 KB).
 sources every control character and every Arabic word is built from numeric code points with a comment;
 the generated table is numeric; the only right-to-left literal is the one sentence quoted from the ticket.
 
-## 10. What this layer still needs (later tickets)
+## 11. What this layer still needs (later tickets)
 
 - **Line breaking (UAX #14)** — own managed implementation, same data approach as BiDi (LB-1). It will use
   `UnsafeToBreak` to decide between slicing a shaped run and reshaping.
 - **Script_Extensions** for shared punctuation at the start of a paragraph or after unrelated script (§4).
-- **Line breaking (LB-1) is the next ticket**: it chooses the ranges that `LineLayout.LayoutLine` then lays out, and
-  hoists the per-text BiDi and itemisation out of the per-line call.
-- **Report layout** (above LAY-1): `ReportDefinition` → lines → `RenderedDocument` - millimetres to points once,
-  logical `start`/`end` to physical alignment, one page per template, components in paint order.
+- **Report layout** (LAY-2, next): `ReportDefinition` → `LineBreaker` → lines stacked at `Bottom + LineGap` →
+  `RenderedDocument` - millimetres to points once, logical `start`/`end` to physical alignment, one page per
+  template, components in paint order.
+- **Line-breaking performance**: reuse shaping across a line's candidates (`UnsafeToBreak` is the hint for it) and
+  hoist the per-text BiDi and itemisation out of `LayoutLine`'s per-line call. Only after measuring a need.
+- **Overflow and tailoring** (ADR-013): an explicit overflow policy for unbreakable content, dictionary segmentation
+  for Thai/Lao/Khmer, locale-specific rules, hyphenation - all deliberately absent; the rule chain takes tailoring in
+  front of it.
+- **Conditional-hyphen presentation** (ADR-013 §7): what a line broken at a soft hyphen draws (a language/script
+  dependent hyphen, a spelling change, or nothing), measured with the line. Until then layer B does not take SHY
+  breaks at all (words whose only breaks are soft hyphens overflow whole).
 - **A font registry**: mapping the report's `fontFamily` / bold / italic to `FontFace` objects from registered
   font files, producing the ordered font list that itemisation consumes (ADR-012) - and, probably, a pinned
   product-supplied default fallback set. Today a `FontFace` is simply constructed from bytes, and LAY-1 takes the

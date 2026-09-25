@@ -7,7 +7,8 @@ Status: **implemented** - paragraph BiDi resolution and per-line run ordering (B
 shaping of one item (TXT-2), static layout of one line into `DrawGlyphRun`s (LAY-1), line breaking: UAX #14
 break opportunities plus width-constrained line selection (LB-1), and multi-line text layout: a range of text becomes
 a block of measured, positioned lines stacked vertically (LAY-2, §12). **LAY-2 performs multi-line text layout but not
-page pagination**: components, pages and page breaks belong to the report layout above it (PAG-1 and later).
+page pagination**: components, pages and page breaks belong to the report layout above it. **PAG-1 paginates
+already-laid-out lines; it never reflows or reshapes text** (§13).
 
 ## 1. The stages, and who owns each
 
@@ -36,7 +37,10 @@ Text (logical order, never modified)
   │   → one LaidOutLine: DrawGlyphRuns at final positions (points)                            (section 6)
   ▼
 7. Vertical line stacking         next line's top = previous Bottom + LineGap               ✅ Reporting.Layout
-      → LaidOutTextBlock (TextBoxLayout)                                                      (section 12)
+  │   → LaidOutTextBlock (TextBoxLayout)                                                      (section 12)
+  ▼
+8. Pagination of the block        whole lines onto page content areas, translated            ✅ Reporting.Layout
+      → PaginatedTextBlock (TextPaginator)                                                     (section 13)
 ```
 
 Stages 2 to 5 **iterate**: to know whether a candidate line fits, the line breaker must itemise and shape it
@@ -985,6 +989,8 @@ procedure: [unicode/README.md](../unicode/README.md).
 | `TextBoxLayoutTests` (layout project) | Multi-line layout (§12) with the fake shaper, exact coordinates: stacking by metrics and line gap, mixed-font line boxes with one baseline, mandatory breaks, empty lines, CR LF and every separator combination, hanging trailing whitespace in both directions and all alignments, leading whitespace, per-line alignment, long-token overflow, soft hyphen, surrogate pairs, offset ranges, empty text; the block's lines are exactly LB-1's ranges laid out exactly as LAY-1 lays them out, and placing them shapes nothing more than choosing them. |
 | `TextBoxIntegrationTests` (layout project) | The same with HarfBuzz, Amiri and synthetic fallback fonts: Latin, Arabic (joining checked word by word against the unbroken line) and mixed-BiDi wrapping, mixed fonts within a line and across a boundary, marks next to breaks, CR LF and empty lines without any .notdef, whitespace, long tokens, an Arabic word broken at a ZWSP shaped in context, soft hyphen, surrogate pairs, an offset range, and linear shaping work (counted, not timed). |
 | `TextBoxGoldenTests` (layout project) | Two exact multi-line layouts (the Arabic paragraph at 150 pt, the mixed invoice line at 100 pt) under `Goldens/`: tripwires for HarfBuzz, font and layout changes; regenerate with `UPDATE_GOLDENS=1` and review the diff. |
+| `TextPaginatorTests` (layout project) | Pagination (§13) with the fake shaper, exact numbers: one page (lines reused in place), exact fit and one ulp less, the first line of a continuation page at the area top without the previous gap, many pages, first vs continuation areas, empty text, blank lines, oversized lines and zero-height areas (progress), absolute source ranges, every moved line identical but for its top (runs, glyphs, clusters, fonts, baselines), horizontal overflow preserved, another frame rejected, immutability and independence, 3,000 lines. |
+| `TextPaginatorIntegrationTests` (layout project) | Real pipeline → pagination: an Arabic block and a mixed BiDi / mixed-font block over first and continuation areas; a counting shaper proves pagination shapes nothing; exact fit at Amiri's metrics. |
 | `TextPipelineIntegrationTests` (layout project) | The real pipeline end to end - BidiResolver, TextItemizer, HarfBuzz with the pinned Amiri and synthetic fallback fonts - on the ticket's three strings, Arabic marks, mixed fonts on one baseline, mixed items inside one RTL run (verified with the production APIs), an offset range, separators with a real font, and the runs going into a RenderedDocument that carries font identities only. |
 
 The conformance harness was checked by mutation when it was written: disabling N0, changing the bracket
@@ -1139,3 +1145,59 @@ Linear: about 0.5 ms per line (Release: 101 ms for the 200 lines; HarfBuzz domin
 shaping each candidate from the line's start, O(candidates × line length); `TextBoxIntegrationTests` checks that the
 shaped code units per laid-out code unit do not grow with the text. No substring is allocated per candidate. The
 next optimisation, when measured to matter: shape a paragraph once and reuse slices where `UnsafeToBreak` allows.
+
+## 13. Pagination of laid-out text (PAG-1)
+
+**PAG-1 paginates already-laid-out lines. It never reflows or reshapes text.** It chooses which lines of a
+`LaidOutTextBlock` go on which page, never where lines break; `TextPaginator` holds no shaper, line breaker or BiDi
+resolver ([ADR-015](adr/ADR-015-pagination-of-laid-out-text.md)).
+
+```text
+TextBoxLayout
+  ↓
+LaidOutTextBlock
+  ↓
+TextPaginator
+  ↓
+PaginatedTextBlock
+  ↓
+future report/page layout
+  ↓
+RenderedPage
+  ↓
+RenderedDocument
+```
+
+```csharp
+PaginatedTextBlock pages = TextPaginator.Paginate(block,
+    new PageContentArea(left, firstTop, width, firstHeight),               // the first page's content area
+    new PageContentArea(left, continuationTop, width, continuationHeight)); // every further page's
+pages.Pages      // TextPageSlice: PageIndex, Area, FirstLineIndex, Lines (moved LaidOutLines), UsedHeight, RemainingHeight, Overflows / Overflow
+pages.PageCount  // known once pagination is done; "Page X of Y" is report layout's
+```
+
+- **Fit** on line boxes, in the block's own coordinates: lines i..j fit a height H when `lines[j].Bottom −
+  lines[i].Top ≤ H` - their boxes plus the gaps between them, not the gap after the last. No tolerance: that difference
+  is the required height, so an area of exactly that height fits and one ulp less does not (tested with the fake
+  shaper's integers and with Amiri's 21.096 pt lines).
+- **First line on a page** at the area's top: the gap to the previous page's last line is not carried over (the gap is
+  *between* lines, per LAY-2's `LineGap`). Lines below keep their spacing: `top = area.Top + (line.Top − first.Top)`.
+  If the area's top is where the block already is, the lines are reused as they are.
+- **Greedy**: as many whole lines as fit. No widow/orphan control, no keep-together (V1); `PageEnd` is the one place
+  such a policy would adjust the choice.
+- **Progress**: a page always takes a line; one taller than an empty page is placed and reported (`Overflows`).
+- **Width**: a laid-out block has a fixed layout width. An area of the same width is compatible wherever its left edge
+  is - the lines are translated horizontally; an area of another width is rejected, because it would need reflow.
+- **What a moved line keeps**: source range (absolute UTF-16), metrics, widths, hanging width, horizontal overflow; each
+  run keeps font, size, colour, direction, source, advance and every glyph (id, relative position, cluster). The line
+  is translated (`LaidOutLine.MovedTo`, new objects): deltaX = area.Left − the block's left, deltaY = new top − old
+  top; its area and content left move by deltaX, every run's origin by (deltaX, deltaY).
+- **Empty text** is one slice holding its one empty line (LAY-2 never produces a block without lines); an explicit
+  blank line takes its height like any other.
+- **Cost**: O(lines) decisions plus one copy of each moved run's glyphs; 3,000 lines paginate in milliseconds. Pure
+  and static: one block can be paginated concurrently with different areas.
+
+Diagnostic (HarfBuzz + Amiri, first area top 80 / 70 pt, continuation top 40 / 95 pt): three copies of the Arabic
+paragraph at 150 pt - 8 lines, 3 pages (lines 0-2, 3-6, 7), every run right-to-left, the shaper called 55 times by
+layout and not once by pagination; the mixed invoice line twice at 100 pt with Latin in a synthetic font and Arabic in
+Amiri - 10 lines of 12 pt and 21.096 pt boxes, 2 pages, runs L L R L L L on each.

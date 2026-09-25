@@ -4,8 +4,9 @@ Status: the two contracts at the ends of the pipeline are **implemented** - `Rep
 (`Reporting.Schema`) and `RenderedDocument` (`Reporting.Rendering`, ticket RD-1, ADR-011) - and so is the whole
 text layer ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-constrained line selection
 (`LineBreaker`, LB-1), the layout of each chosen line into `DrawGlyphRun`s (`LineLayout`, LAY-1), and multi-line text
-layout - a range of text into a block of stacked lines (`TextBoxLayout`, LAY-2). **LAY-2 performs multi-line text
-layout but not page pagination.** Data binding, expressions, report/page layout, pagination and every exporter are
+layout - a range of text into a block of stacked lines (`TextBoxLayout`, LAY-2), and the pagination of such a block
+over page content areas (`TextPaginator`, PAG-1). **PAG-1 paginates already-laid-out lines; it never reflows or
+reshapes text.** Data binding, expressions, report/page layout, pagination and every exporter are
 still design only; where this document describes those, names are provisional.
 
 ```text
@@ -143,10 +144,31 @@ Each future feature is then a local rule in that negotiation, not a new pass ove
 The first implementation (hello world) has exactly one rule: everything is static and fits. The
 *shape* above is what must be respected, so that rule two does not require deleting rule one.
 
-*Not started* (PAG-1). LAY-2 deliberately stops below this: it produces one continuous `LaidOutTextBlock` - lines
-with their heights, baselines and glyph runs - and never decides that text continues on another page. That block is
-the input pagination needs to answer "what part of you fits": a growing text box can split between its lines, whose
-source ranges and vertical metrics are already known, without laying them out again.
+**Implemented for text blocks (PAG-1, ADR-015).** `TextPaginator.Paginate(block, firstPage, continuationPage)`
+answers the question above for a laid-out text block: greedy whole lines, fitted on line boxes; the first line of a
+page at the area's top, without the previous gap; a line too tall for an empty page placed and reported; the block's
+layout width required (another left edge is fine: lines are translated). It never re-breaks or reshapes: lines are
+translated, glyphs untouched. The result is
+page slices, not `RenderedPage`s - report layout owns physical pages, headers, footers and "Page X of Y". The pipeline:
+
+```text
+TextBoxLayout
+  ↓
+LaidOutTextBlock
+  ↓
+TextPaginator
+  ↓
+PaginatedTextBlock
+  ↓
+future report/page layout
+  ↓
+RenderedPage
+  ↓
+RenderedDocument
+```
+
+Not yet: keep-together, widows/orphans, keep-with-next, page breaks, bands, tables - each a rule around the paginator's
+choice of a page's last line, added with the report features that need it.
 
 ## 5. Command emission, and why it is a separate step
 

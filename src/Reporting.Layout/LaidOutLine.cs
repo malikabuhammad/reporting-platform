@@ -58,6 +58,32 @@ public sealed class LaidOutLine
         GlyphRuns = glyphRuns;
     }
 
+    /// <summary>
+    /// The same line translated so that its area's left edge is <paramref name="areaLeft"/> and its line box's top is
+    /// <paramref name="top"/> (pagination, PAG-1): a new line and new glyph runs; this one is not changed. A pure
+    /// translation, deltaX = areaLeft − Area.Left: the area and the content's left edge move by deltaX, every run's origin
+    /// by (deltaX, the baseline's move), and nothing else changes - source range, metrics, widths, and in every run the
+    /// font, size, colour, direction, source, advance and every glyph (id, relative position, cluster). New OriginY =
+    /// new Baseline + (the run's old offset from the baseline, 0 for LAY-1 runs), so runs and line keep sharing one
+    /// baseline exactly. The width is not changed: a different width would need the text laid out again.
+    /// </summary>
+    internal LaidOutLine MovedTo(double areaLeft, double top)
+    {
+        var deltaX = areaLeft - Area.Left;
+        var baseline = top + Ascent; // exactly what Baseline will return for the moved line
+        var runs = ImmutableArray.CreateBuilder<DrawGlyphRun>(GlyphRuns.Length);
+        foreach (var run in GlyphRuns)
+        {
+            runs.Add(new DrawGlyphRun(
+                run.Font, run.FontSize, run.OriginX + deltaX, baseline + (run.OriginY - Baseline), run.Color, run.Direction,
+                run.SourceText, run.SourceStart, run.SourceLength, run.AdvanceWidth, run.Glyphs));
+        }
+
+        return new LaidOutLine(
+            SourceText, SourceStart, SourceLength, SeparatorLength, IsRightToLeft, Area with { Left = areaLeft, Top = top },
+            Left + deltaX, Width, HangingWidth, Ascent, Descent, LineGap, runs.MoveToImmutable());
+    }
+
     // ---- source
 
     /// <summary>The original logical string, the same instance the caller passed; every run refers to it.</summary>

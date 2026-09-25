@@ -16,13 +16,13 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 → report layout → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → report layout → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
 LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built),
 LB-1 added line breaking on top of it, and **LAY-2** connected the two into multi-line text layout - a text box into a
 stacked block of lines, without pagination. What remains of the original LAY-1 ticket is the report layout
-(`ReportDefinition` → components → pages) and pagination (**PAG-1**, recommended next).
+(`ReportDefinition` → components → pages), recommended next now that pagination of text blocks (PAG-1) exists.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -250,21 +250,35 @@ later tickets must know:
   API, report/schema integration; the Schema-reference question (architecture.md §4.2 note 4) moves to the ticket
   that first reads a `ReportDefinition`.
 
-### PAG-1 — Pagination of laid-out text *(recommended next; specify then)*
+### PAG-1 — Pagination of laid-out text ✅ done (2026-09-25)
 
-Split a `LaidOutTextBlock` across page areas: given the space remaining, answer "which lines fit, and what is left"
-(rendering-pipeline.md §4) using the lines' tops, bottoms and gaps that LAY-2 already computes - never re-breaking
-text that was already broken. Open questions for its scope: whether a line gap at a page top is dropped, widow /
-orphan minimums, keep-together, and the escape when not even one line fits.
+Scope: split an already-laid-out `LaidOutTextBlock` over page content areas - **no reflow,
+no reshaping, no report layout, no PDF**. Outcome: `TextPaginator.Paginate(block, firstPage, continuationPage)` →
+`PaginatedTextBlock` (`TextPageSlice`s: page index, area, first line index, moved lines, used / remaining height,
+overflow); `PageContentArea(Left, Top, Width, Height)`; `LaidOutLine.MovedTo` (internal);
+[ADR-015](adr/ADR-015-pagination-of-laid-out-text.md) (accepted); described in [text-layout.md](text-layout.md) §13.
+What later tickets must know:
 
-### Report layout: ReportDefinition → RenderedDocument *(outline; ticket id to be assigned)*
+- **Lines are final.** Pagination holds no shaper, breaker or BiDi resolver; a moved line is translated by
+  (area.Left − block left, new top − old top) and keeps everything else (tested field by field; a counting shaper
+  proves no shaping).
+- **Fit** on line boxes in the block's coordinates (`lines[j].Bottom − lines[i].Top ≤ height`), no tolerance; exact
+  fit fits. **The first line on a page** starts at the area top without the previous gap.
+- **Progress:** an oversized line is placed alone on its page and reported (`Overflows`); **width:** a block has a
+  fixed layout width - areas of that width anywhere horizontally are fine (translated), another width is rejected
+  (`ArgumentException`: reflow needed).
+- **Empty text** = one slice with one empty line; blank lines take their height.
+- **Not done, by decision:** widows/orphans, keep-together, keep-with-next, page breaks, "Page X of Y", headers and
+  footers, `RenderedPage` creation - report layout's, around `TextPaginator.PageEnd`.
+
+### Report layout: ReportDefinition → RenderedDocument *(recommended next; ticket id to be assigned)*
 
 The part of the original LAY-1 ticket still open: for each page template one physical page in points; for each text
 component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end` resolved to
 `LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the ordered
 `FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), each component's text
-laid out by `TextBoxLayout` (LAY-2) from the component's top, components in paint order, `new
-RenderedDocument(pages)`. Also decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or
+laid out by `TextBoxLayout` (LAY-2) from the component's top and paginated by `TextPaginator` (PAG-1) when it
+grows past its page, components in paint order, `new RenderedDocument(pages)`. Also decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or
 in `Reporting.Core` / `Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. PDF-1's
 end-to-end test needs it.
 

@@ -457,20 +457,4 @@ public sealed class TextBoxIntegrationTests : IDisposable
         Assert.InRange(block.Lines.Length, 150, 300);
         Assert.True(stopwatch.ElapsedMilliseconds < 5000, $"{block.Lines.Length} lines took {stopwatch.ElapsedMilliseconds} ms");
     }
-
-    /// <summary>Counts the UTF-16 code units the real shaper is asked to shape.</summary>
-    private sealed class CountingShaper(ITextShaper inner) : ITextShaper
-    {
-        public long ShapedCodeUnits { get; private set; }
-
-        public ShapedRun Shape(in ShapingRequest request)
-        {
-            ShapedCodeUnits += request.Length;
-            return inner.Shape(request);
-        }
-
-        public FontMetrics GetFontMetrics(FontFace font) => inner.GetFontMetrics(font);
-
-        public bool TryGetGlyphBounds(FontFace font, int glyphId, out GlyphBounds bounds) => inner.TryGetGlyphBounds(font, glyphId, out bounds);
-    }
 }

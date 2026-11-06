@@ -12,8 +12,8 @@
 
     NATIVE ASSETS ARE A DEPLOYMENT CONCERN, NOT THIS LIBRARY'S. This project references the managed binding only.
     The binding package itself depends on the Windows and macOS native packages, so those platforms work with
-    no further action. LINUX IS NOT INCLUDED: every executable that is deployed to Linux (the future
-    Reporting.Cli, Reporting.Server, a desktop host, and any test project that should run on Linux CI) must
+    no further action. LINUX IS NOT INCLUDED: every executable that is deployed to Linux (Reporting.Cli -
+    which does -, the future Reporting.Server, a desktop host, and any test project that should run on Linux CI) must
     reference HarfBuzzSharp.NativeAssets.Linux itself, at exactly the same version.
     See docs/text-layout.md, "Deployment: native HarfBuzz library".
   -->

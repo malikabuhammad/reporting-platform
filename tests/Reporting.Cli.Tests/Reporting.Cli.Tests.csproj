@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <!-- Reads the PDFs the tool writes; test project only. -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- The tool in process (arguments, exit codes, messages) and as a process (the smoke tests run its built reporting.dll). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\apps\Reporting.Cli\Reporting.Cli.csproj" />
+  </ItemGroup>
+
+  <!-- A second, different font file for fallback and error cases. -->
+  <ItemGroup>
+    <Compile Include="..\Reporting.Text.Tests\Support\SyntheticFont.cs" Link="Support\SyntheticFont.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\samples\**\*.json" Link="samples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

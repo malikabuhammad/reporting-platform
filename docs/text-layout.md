@@ -544,7 +544,7 @@ library's**, so `Reporting.Text.HarfBuzz` references the managed binding (`HarfB
 | macOS | `HarfBuzzSharp.NativeAssets.macOS`, likewise a dependency of `HarfBuzzSharp` | nothing |
 | **Linux** (glibc and musl/Alpine; x64, arm64, arm, …) | `HarfBuzzSharp.NativeAssets.Linux` — **not** referenced by `HarfBuzzSharp` | **add the package to the executable**, at exactly the binding's version: `<PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="[14.2.1.201]" />` |
 
-This applies to every deployable: the future `Reporting.Cli`, `Reporting.Server`, a desktop host, a
+This applies to every deployable: `Reporting.Cli` (which references it, with SkiaSharp's Linux natives), the future `Reporting.Server`, a desktop host, a
 customer application using the SDK — and test projects that must run on Linux CI.
 `Reporting.Text.HarfBuzz.Tests` does exactly this today and a test checks that its version equals the
 library's pin. Without the package, the first shaping call on Linux fails with `DllNotFoundException` for

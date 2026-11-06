@@ -8,7 +8,7 @@ architecture will learn from the first slices, and detailed tickets written now 
 | Milestone | Outcome | Status |
 |---|---|---|
 | **M0 — Foundation** | Docs, ADRs, schema contracts, round-trip tests, `hello-report.json` | ✅ done |
-| **M1 — Hello World PDF** | `reporting render --template hello-report.json --output hello.pdf` produces a PDF with correctly shaped Arabic + Latin text | in progress (CLI-1 left) |
+| **M1 — Hello World PDF** | `reporting render --template hello-report.json --output hello.pdf` produces a PDF with correctly shaped Arabic + Latin text | ✅ done (2026-11-06; fonts given with `--font`) |
 | M2 — Data-bound report | Expressions + JSON data; a single-page invoice | |
 | M3 — Paginated Arabic invoice | Table band, multi-page, repeating header, page numbers, logo | |
 
@@ -16,14 +16,15 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → RLAY-1 ✅ → PDF-1 ✅ → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → RLAY-1 ✅ → PDF-1 ✅ → CLI-1 ✅      (SCH-2, SCH-3 can run in parallel)
 ```
 
 LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built),
 LB-1 added line breaking on top of it, and **LAY-2** connected the two into multi-line text layout - a text box into a
 stacked block of lines, without pagination; PAG-1 paginated such blocks, and **RLAY-1** closed the original LAY-1 ticket:
 `ReportDefinition` → `Reporting.Engine` → `RenderedDocument` for literal text, and **PDF-1** wrote that document as a
-PDF (`Reporting.Export.Pdf`). Next: CLI-1.
+PDF (`Reporting.Export.Pdf`), and **CLI-1** wired them into `reporting render`: **M1 is done.** Next: M2 (data binding
+and expressions), starting with EPIC 2.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -377,7 +378,25 @@ Original ticket:
   test. The verification helpers in `spikes/TextPdfSpike/Verify.cs` show how, but are not reused as is.
 - **Dependencies:** RD-1, TXT-1 ✅. RLAY-1 ✅ for the end-to-end test (a real `RenderedDocument` from a report).
 
-### CLI-1 — `reporting render` command
+### CLI-1 — `reporting render` command ✅ done (2026-11-06)
+
+Outcome: new `apps/Reporting.Cli` (assembly `reporting`; `ReportingCli.Run(args, stdout, stderr)`) and
+`tests/Reporting.Cli.Tests` (in process and as a process). Decisions for this ticket:
+
+- **Fonts are mapped explicitly on the command line**: `--font "Family[:bold][:italic]=file"`. Family is the schema's
+  `fontFamily`, compared exactly; repeating a style adds fallbacks in the order given; one file may serve several
+  styles (loaded and embedded once). No family name is read from font files, no default font, no system font
+  (ADR-016). Every font file is loaded by the shaper before rendering, so a non-font file is an input error naming it.
+- **The acceptance command carries `--font`**, because no font is implicit:
+  `reporting render --template samples/hello-report.json --output hello.pdf --font "Noto Naskh Arabic:bold=tests/assets/fonts/Amiri/Amiri-Regular.ttf"`.
+- **Exit codes**: 0 written; 1 an input cannot be used or the report cannot be rendered/exported (schema error,
+  missing font, ...); 2 malformed command line (with usage). Nothing is written unless the whole PDF was produced.
+  `--data` is a usage error with a clear message until EPIC 2. `--verbose` prints the HarfBuzz and Skia native versions.
+- **Argument parsing is hand-rolled**: one command and five options do not justify `System.CommandLine`.
+- PDF title = the report's name; no dates, so the same command writes the same bytes.
+
+Original ticket:
+
 
 - **Goal:** The milestone command works end to end.
 - **Scope:** New `apps/Reporting.Cli`: `reporting render --template <file> --output <file.pdf>

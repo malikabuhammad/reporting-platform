@@ -95,6 +95,8 @@ tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + fo
 tests/Reporting.Layout.Tests    line breaking, line and text-box layout and pagination with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; two layout goldens; dependency rule
 tests/Reporting.Engine.Tests    report definitions through the engine with HarfBuzz: units, styles, fonts, pagination, refusals, Arabic, mixed BiDi, the sample; two document goldens; dependency rules
 tests/Reporting.Export.Pdf.Tests  reports -> engine -> PDF, read back with PdfPig and PDFium: pages, sizes, positions, colour, fonts, text layer, determinism, refusals, the sample; dependency rules
+apps/Reporting.Cli              `reporting render`: the composition root wiring engine + HarfBuzz + PDF exporter; reads files, writes the PDF
+tests/Reporting.Cli.Tests       the tool in process (arguments, font set, exit codes) and as a process (smoke tests); dependency rules
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
@@ -128,7 +130,7 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Layout` ✅ | Text layout and pagination in points; drives the text pipeline. `TextPaginator`, pagination of a laid-out block over page content areas without reflow (PAG-1); `TextBoxLayout`, multi-line text layout of one text box (LAY-2) - built on `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` - never `Schema` (ADR-016) | Layout depends on abstractions for fonts/shaping, never on a native library, and never on the input format. |
 | `Reporting.Engine` ✅ (RLAY-1) | The public entry point: definition (+ data, later) → `RenderedDocument`. Schema interpretation, mm → pt, component dispatch, style and font resolution, layout and pagination orchestration, page assembly | `Schema`, `Text`, `Layout`, `Rendering`; `Data`, `Expressions` when they exist | Hosts get one small API; schema knowledge stays out of the text engine; no text algorithm or output format lives here. Replaces the planned `Reporting.Core` (note 4). |
 | `Reporting.Export.Pdf` ✅ (PDF-1) | `RenderedDocument` + the font files → PDF bytes; SkiaSharp strictly as a glyph painter (ADR-010 §3, ADR-017) | `Reporting.Rendering` + SkiaSharp | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition`, shaping or layout at all. |
-| `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Engine`, `Export.Pdf`, `Text.HarfBuzz` | The composition root: the only place where engine and infrastructure meet. |
+| `apps/Reporting.Cli` ✅ (CLI-1) | `reporting render --template … --output … --font "Family[:bold][:italic]=file"…` | `Engine`, `Export.Pdf`, `Text.HarfBuzz` (+ `Schema`, `Text` for their types); the Linux natives | The composition root: the only place where engine and infrastructure meet. Nothing references it. |
 
 Differences from the initially proposed structure, and why:
 

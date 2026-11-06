@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The command-line tool (CLI-1): `reporting render`. THE COMPOSITION ROOT - the only place where the engine meets the
+    infrastructure it was kept away from: it wires Reporting.Engine (schema -> RenderedDocument), the HarfBuzz shaper and
+    the Skia PDF exporter, reads files and writes the PDF. It contains no layout, text or PDF logic of its own.
+
+    Argument parsing is hand-rolled: one command with five options does not justify a dependency (System.CommandLine
+    would be the first package of the product that is neither a native binding nor a test tool).
+
+    As an EXECUTABLE it is a deployment unit, so it brings the Linux natives of both native libraries itself, each at its
+    binding's exact version (docs/text-layout.md "Deployment", ADR-017); Windows and macOS natives come with the bindings.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>reporting</AssemblyName>
+    <RootNamespace>Reporting.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="[14.2.1.201]" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="[4.152.1]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reporting.Schema\Reporting.Schema.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Text\Reporting.Text.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Text.HarfBuzz\Reporting.Text.HarfBuzz.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Engine\Reporting.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Export.Pdf\Reporting.Export.Pdf.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reporting.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

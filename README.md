@@ -3,20 +3,26 @@
 A standalone reporting platform: report template (JSON) + runtime data → paginated document → PDF
 and other outputs. Arabic/RTL is a first-class requirement.
 
-**Current state: on the way to M1.** The report definition schema exists and round-trips through JSON,
+**Current state: M1 (hello-world PDF) is done.** The report definition schema exists and round-trips through JSON,
 the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance suites, directional runs are
 itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface,
 the engine's output contract (`RenderedDocument`) is defined, and a text box becomes a block of measured lines -
 broken by the engine's own UAX #14 (all 19,346 Unicode 18 conformance cases), laid out, and stacked vertically into
 positioned glyph runs, which can be paginated over page areas without reflow (`Reporting.Layout`), and the report
 engine turns a report definition of literal text into a real `RenderedDocument` (`Reporting.Engine`), which the PDF
-exporter writes as a PDF with embedded fonts and a searchable text layer (`Reporting.Export.Pdf`). Current limits:
-literal text components only - no expressions, no data binding, no images, no tables, no lines - and no command-line
-tool yet. Next: `reporting render` (CLI-1), which completes the hello-world PDF milestone — see [docs/backlog.md](docs/backlog.md).
+exporter writes as a PDF with embedded fonts and a searchable text layer (`Reporting.Export.Pdf`); `reporting render`
+does all of it from the command line (`apps/Reporting.Cli`). Current limits: literal text components only - no
+expressions, no data binding, no images, no tables, no lines. Next: M2, data binding and expressions — see
+[docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx
+dotnet run --project apps/Reporting.Cli -- render --template samples/hello-report.json --output hello.pdf --font "Noto Naskh Arabic:bold=tests/assets/fonts/Amiri/Amiri-Regular.ttf"
 ```
+
+Fonts are always given explicitly: `--font "Family[:bold][:italic]=file"` maps a style the report uses (its
+`fontFamily`, exactly) to a font file; repeat a style to add fallbacks. There are no default or system fonts, so the
+same command produces the same PDF on every machine.
 
 | Read this | To learn |
 |---|---|

@@ -16,13 +16,13 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → report layout → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → RLAY-1 ✅ → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
 LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built),
 LB-1 added line breaking on top of it, and **LAY-2** connected the two into multi-line text layout - a text box into a
-stacked block of lines, without pagination. What remains of the original LAY-1 ticket is the report layout
-(`ReportDefinition` → components → pages), recommended next now that pagination of text blocks (PAG-1) exists.
+stacked block of lines, without pagination; PAG-1 paginated such blocks, and **RLAY-1** closed the original LAY-1 ticket:
+`ReportDefinition` → `Reporting.Engine` → `RenderedDocument` for literal text. Next: PDF-1.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -271,16 +271,26 @@ What later tickets must know:
 - **Not done, by decision:** widows/orphans, keep-together, keep-with-next, page breaks, "Page X of Y", headers and
   footers, `RenderedPage` creation - report layout's, around `TextPaginator.PageEnd`.
 
-### Report layout: ReportDefinition → RenderedDocument *(recommended next; ticket id to be assigned)*
+### RLAY-1 — Report layout: ReportDefinition → RenderedDocument ✅ done (2026-09-25)
 
-The part of the original LAY-1 ticket still open: for each page template one physical page in points; for each text
-component, millimetres → points once (`RenderUnits.FromMillimetres`), the style's logical `start` / `end` resolved to
-`LineAlignment` by direction (`start` = `Right` for RTL), `fontFamily` + bold + italic resolved to the ordered
-`FontFace` list (a decision to take: an explicit mapping supplied by the host, or a registry), each component's text
-laid out by `TextBoxLayout` (LAY-2) from the component's top and paginated by `TextPaginator` (PAG-1) when it
-grows past its page, components in paint order, `new RenderedDocument(pages)`. Also decides whether it lives in `Reporting.Layout` with a `Reporting.Schema` reference or
-in `Reporting.Core` / `Reporting.Engine` (architecture.md §4.2, note 4). Margins only if SCH-3 has landed. PDF-1's
-end-to-end test needs it.
+Scope: the smallest production path from the persisted schema to a real `RenderedDocument`
+- **literal text only; no expressions, data binding, images, tables or PDF**. Outcome: new project `Reporting.Engine`
+(`ReportEngine.Render(ReportDefinition, ReportRenderContext)`, `ReportRenderContext` with the shaper, a font set of
+`FontMapping(family, bold, italic, fonts)` and a language, `ReportRenderException`) and `tests/Reporting.Engine.Tests`;
+[ADR-016](adr/ADR-016-report-engine-composition-boundary.md) (accepted); described in
+[rendering-pipeline.md](rendering-pipeline.md) §3.1. What later tickets must know:
+
+- **Boundary:** Engine → Schema, Text, Layout, Rendering; Layout never sees the schema; nothing references the engine.
+- **Units:** millimetres → points once, at the engine; engine-owned geometry validated in millimetres before.
+- **Fonts:** host font set, exact family names, no OS lookup, no fallback, no synthetic styles; language from the
+  context (`"und"`), because the schema has none.
+- **Pages:** component box = text frame (height cut to the page bottom), repeated on continuation pages of the same
+  size; only a single-component page may paginate; paint order = schema order; empty report → no pages; blank page →
+  one blank page; unsupported components refused.
+- **Proof:** Arabic, mixed BiDi and a 4-page Arabic component render exactly as `TextBoxLayout` lays them out, and
+  the engine plus pagination add no shaping call (a recording shaper counts them).
+- **Not done, by decision:** expressions, data, non-text components, headers/footers, band flow across pages,
+  vertical alignment, clipping, overflow diagnostics from `Render`, a schema-level font/language model (SCH work).
 
 Later (unspecified): box model, wrapping + `CanGrow`, containers/bands, images, shapes.
 
@@ -343,7 +353,7 @@ Needed by EPIC 10. Format and transport to be designed then.
 - **Tests:** Structural tests (page count/size, font embedded, character recall, exact extraction of
   single-direction lines) using PDF readers in the *test* project only; determinism test; dependency
   test. The verification helpers in `spikes/TextPdfSpike/Verify.cs` show how, but are not reused as is.
-- **Dependencies:** RD-1, TXT-1 ✅. (LAY-1 for the end-to-end test.)
+- **Dependencies:** RD-1, TXT-1 ✅. RLAY-1 ✅ for the end-to-end test (a real `RenderedDocument` from a report).
 
 ### CLI-1 — `reporting render` command
 

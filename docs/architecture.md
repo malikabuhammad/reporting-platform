@@ -85,12 +85,14 @@ src/Reporting.Schema            ReportDefinition model, versioning, JSON (de)ser
 src/Reporting.Text              Unicode text algorithms (BiDi UAX #9, itemisation, line breaking UAX #14), font coverage, neutral shaping contracts
 src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the only project that sees HarfBuzzSharp
 src/Reporting.Rendering         the OUTPUT contract: RenderedDocument, pages, DrawGlyphRun / DrawLine / DrawRectangle
-src/Reporting.Layout            multi-line text layout (TextBoxLayout): line selection (LineBreaker), line layout (LineLayout: BiDi runs -> items -> shaping -> DrawGlyphRuns), vertical stacking; pagination of laid-out blocks (TextPaginator); no report pages yet
+src/Reporting.Layout            multi-line text layout (TextBoxLayout): line selection (LineBreaker), line layout (LineLayout: BiDi runs -> items -> shaping -> DrawGlyphRuns), vertical stacking; pagination of laid-out blocks (TextPaginator)
+src/Reporting.Engine            the report engine: ReportDefinition -> RenderedDocument (schema interpretation, mm -> pt, fonts, layout + pagination orchestration)
 tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests, dependency rule
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
 tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
 tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + font identity transfer from shaping
 tests/Reporting.Layout.Tests    line breaking, line and text-box layout and pagination with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; two layout goldens; dependency rule
+tests/Reporting.Engine.Tests    report definitions through the engine with HarfBuzz: units, styles, fonts, pagination, refusals, Arabic, mixed BiDi, the sample; two document goldens; dependency rules
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
@@ -100,7 +102,8 @@ spikes/                         throw-away experiments (not in the solution)
 and do not reference each other. `Reporting.Text.HarfBuzz` references `Reporting.Text` and the pinned managed HarfBuzzSharp binding only;
 platform-native asset packages belong to executables, never to a library. `Reporting.Layout` references exactly
 `Reporting.Text` and `Reporting.Rendering` - no package, no shaping library (it receives an `ITextShaper` from its
-host) and, until the report engine exists, not `Reporting.Schema`. Every one of these rules is checked by a test in
+host) and never `Reporting.Schema`. `Reporting.Engine` references `Schema`, `Text`, `Layout` and `Rendering`, no
+package, and nothing references it (ADR-016). Every one of these rules is checked by a test in
 the project's own test project. Empty placeholder projects
 were deliberately **not** created: an empty project documents nothing, but it does add build time,
 and it invites code to be put there "because the project exists". Each project below is created by
@@ -118,10 +121,10 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Expressions` | Tokenizer → parser → AST → safe evaluator | `Reporting.Data` (value model) | The expression language is testable in isolation, and cannot reach layout, I/O or hosts. |
 | `Reporting.Text` ✅ | Unicode text algorithms in pure managed code: BiDi resolution (UAX #9), itemisation (script / font / language, ADR-012), line-break opportunities (UAX #14, ADR-013), font coverage from `cmap`, and the shaping *interface* with its neutral types. See [text-layout.md](text-layout.md). | nothing | Text algorithms are testable alone against Unicode's conformance suites, and the native shaping project can reference this small leaf instead of the whole layout engine. |
 | `Reporting.Rendering` ✅ | The `RenderedDocument` model: pages of `DrawGlyphRun` / `DrawLine` / `DrawRectangle` in points, font *identities* (`FontResourceId`) — **model only**, immutable, no serializer (ADR-011) | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
-| `Reporting.Layout` ✅ (first slices) | Layout and pagination; drives the text pipeline. Today: `TextPaginator`, pagination of a laid-out block over page content areas without reflow (PAG-1); `TextBoxLayout`, multi-line text layout of one text box (LAY-2) - built on `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` today; `Schema`, `Data`, `Expressions` once the report layout and the later stages exist | The engine depends on abstractions for fonts/shaping, never on a native library. |
-| `Reporting.Core` | The public entry point: definition + data → `RenderedDocument` | all of the above | Hosts get one small API instead of wiring five libraries. *Not created yet - note 4.* |
+| `Reporting.Layout` ✅ | Text layout and pagination in points; drives the text pipeline. `TextPaginator`, pagination of a laid-out block over page content areas without reflow (PAG-1); `TextBoxLayout`, multi-line text layout of one text box (LAY-2) - built on `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` - never `Schema` (ADR-016) | Layout depends on abstractions for fonts/shaping, never on a native library, and never on the input format. |
+| `Reporting.Engine` ✅ (RLAY-1) | The public entry point: definition (+ data, later) → `RenderedDocument`. Schema interpretation, mm → pt, component dispatch, style and font resolution, layout and pagination orchestration, page assembly | `Schema`, `Text`, `Layout`, `Rendering`; `Data`, `Expressions` when they exist | Hosts get one small API; schema knowledge stays out of the text engine; no text algorithm or output format lives here. Replaces the planned `Reporting.Core` (note 4). |
 | `Reporting.Export.Pdf` | `RenderedDocument` → PDF bytes | `Reporting.Rendering` + a PDF library | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition` at all. |
-| `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Core`, `Export.Pdf` | The composition root: the only place where engine and infrastructure meet. |
+| `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Engine`, `Export.Pdf`, `Text.HarfBuzz` | The composition root: the only place where engine and infrastructure meet. |
 
 Differences from the initially proposed structure, and why:
 
@@ -164,6 +167,8 @@ Differences from the initially proposed structure, and why:
    references (Text, Rendering). The Schema question moves to the ticket that first reads a `ReportDefinition`.
    *PAG-1: pagination started inside `Reporting.Layout`, as note 2 planned.* `TextPaginator` works on layout results
    only (no shaper, no schema) and produces page slices, not `RenderedPage`s, so `Reporting.Rendering` is unchanged.
+   *RLAY-1: decided - `Reporting.Engine`, and `Reporting.Layout` never references the schema* (ADR-016). The report
+   engine is its own project above Layout; it is the first producer of `RenderedPage`s.
 5. **Test projects are created together with the project they test**, not in advance.
 
 ### 4.3 Dependency diagram (target)
@@ -172,19 +177,17 @@ Arrows mean "references". Anything not drawn is forbidden.
 
 ```text
                          apps/Reporting.Cli                 (composition root)
-                          │               │
-                          ▼               ▼
-                   Reporting.Core    Reporting.Export.Pdf ──► [PDF library]
-                          │               │
-                          ▼               │
-                   Reporting.Layout       │      Reporting.Text.HarfBuzz ──► [shaping library]
-                │    │    │    │   │      │          │  (implements the shaping interface
-        ┌───────┘    │    │    │   └────┐ │          │   that Reporting.Text will own)
-        ▼            ▼    │    ▼        ▼ ▼          │
- Reporting.Schema  Reporting.Expressions  Reporting.Rendering
-                     │    │                          │
-                     ▼    └──────► Reporting.Text ◄──┘      BiDi, line breaking, shaping contracts
-               Reporting.Data
+                          │               │                  └──► Reporting.Text.HarfBuzz ──► [shaping library]
+                          ▼               ▼                          (implements ITextShaper of Reporting.Text)
+                   Reporting.Engine  Reporting.Export.Pdf ──► [PDF library]
+         ┌──────┬───────┼───────┬──────────┐   │
+         ▼      ▼       ▼       ▼          ▼   ▼
+  Reporting  Reporting  Reporting.Layout  Reporting.Rendering
+   .Schema   .Expressions   │      │           ▲
+                │           │      └───────────┘
+                ▼           ▼
+          Reporting.Data  Reporting.Text        BiDi, itemisation, line breaking, shaping contracts
+   (the engine also references Reporting.Text directly; Expressions and Data do not exist yet)
 ```
 
 Rules that fall out of the diagram:
@@ -205,6 +208,8 @@ Reporting.Text.HarfBuzz.Tests ──► Reporting.Text.HarfBuzz ──► Report
                                           └──► HarfBuzzSharp [14.2.1.201], managed binding only, pinned exactly
 Reporting.Layout.Tests ──► Reporting.Layout ──► Reporting.Text, Reporting.Rendering        (no package, no Schema)
                   └──► Reporting.Text.HarfBuzz (+ the Linux native assets)   for its end-to-end tests only
+Reporting.Engine.Tests ──► Reporting.Engine ──► Reporting.Schema, Reporting.Text, Reporting.Layout, Reporting.Rendering
+                  └──► Reporting.Text.HarfBuzz (+ the Linux native assets)   the tests are its composition root
 (native assets are supplied by executables: see text-layout.md, "Deployment: native HarfBuzz library")
 ```
 

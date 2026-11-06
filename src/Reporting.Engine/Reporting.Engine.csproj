@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The report engine (RLAY-1): the composition boundary where the persisted report schema meets the rendering
+    pipeline. It interprets a ReportDefinition, converts schema millimetres to points ONCE, resolves styles and fonts,
+    and orchestrates text layout (Reporting.Layout) and pagination into RenderedPages and a RenderedDocument.
+
+    It owns no text algorithm (BiDi, shaping, line breaking, positioning live below it) and no output format (PDF,
+    viewers live above the RenderedDocument). It references the four contracts and nothing else: no package, no
+    shaping, font or PDF library - the shaper and the font bytes are handed in by the host. Nothing references it.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reporting.Schema\Reporting.Schema.csproj" />
+    <ProjectReference Include="..\Reporting.Text\Reporting.Text.csproj" />
+    <ProjectReference Include="..\Reporting.Layout\Reporting.Layout.csproj" />
+    <ProjectReference Include="..\Reporting.Rendering\Reporting.Rendering.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -8,8 +8,9 @@ the engine's own Unicode BiDi resolver (UAX #9) passes the official conformance 
 itemised by script and font (explicit fallback list, no OS fonts) and shaped with HarfBuzz behind a neutral interface,
 the engine's output contract (`RenderedDocument`) is defined, and a text box becomes a block of measured lines -
 broken by the engine's own UAX #14 (all 19,346 Unicode 18 conformance cases), laid out, and stacked vertically into
-positioned glyph runs, which can be paginated over page areas without reflow (`Reporting.Layout`). There is no
-report/page layout and no exporter yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+positioned glyph runs, which can be paginated over page areas without reflow (`Reporting.Layout`), and the report
+engine turns a report definition of literal text into a real `RenderedDocument` (`Reporting.Engine`). Current limits:
+literal text components only - no expressions, no data binding, no images, no tables - and no exporter (no PDF) yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx

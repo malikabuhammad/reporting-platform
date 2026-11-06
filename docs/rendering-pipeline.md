@@ -6,8 +6,9 @@ text layer ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-c
 (`LineBreaker`, LB-1), the layout of each chosen line into `DrawGlyphRun`s (`LineLayout`, LAY-1), and multi-line text
 layout - a range of text into a block of stacked lines (`TextBoxLayout`, LAY-2), and the pagination of such a block
 over page content areas (`TextPaginator`, PAG-1). **PAG-1 paginates already-laid-out lines; it never reflows or
-reshapes text.** Data binding, expressions, report/page layout, pagination and every exporter are
-still design only; where this document describes those, names are provisional.
+reshapes text.** The report engine (`Reporting.Engine`, RLAY-1, §3.1) turns a `ReportDefinition` of literal text into
+a real `RenderedDocument`. Data binding, expressions, components other than text, report-flow pagination (bands) and
+every exporter are still design only; where this document describes those, names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -112,6 +113,45 @@ nominal widths (GPOS), so text **cannot be measured without shaping it**; and pa
 paragraph to the shaper as one RTL run emits its LTR segments (Latin identifiers, numbers) in the wrong
 visual order, because the whole buffer was treated as one RTL run — so **BiDi must run before shaping**.
 
+### 3.1 The report engine (RLAY-1, ADR-016)
+
+`ReportEngine.Render(ReportDefinition, ReportRenderContext) → RenderedDocument` in `Reporting.Engine`, the one project
+that knows both the schema and the pipeline. The context carries the host's `ITextShaper`, its font set - (family,
+bold, italic) → ordered `FontFace`s, no OS lookup, no implicit fallback - and the shaping language (`"und"` default).
+
+```text
+ReportDefinition
+  ↓
+Reporting.Engine
+  ↓
+schema geometry mm → pt
+  ↓
+TextBoxLayout
+  ↓
+TextPaginator
+  ↓
+RenderedPage
+  ↓
+RenderedDocument
+```
+
+- **Units:** page sizes and component geometry convert from millimetres to points once, as the engine reads them
+  (`RenderUnits.FromMillimetres`, 72 / 25.4); the engine validates its geometry in millimetres first (finite, positive
+  sizes, non-negative heights, origin on the page, box not past the right edge).
+- **Text components:** style → `LineStyle` (fonts from the font set, size in points, colour channel by channel, base
+  direction, logical start/end resolved to physical left/right by direction); text → `TextBoxLayout` at the component's
+  box in points → `TextPaginator` with the box, cut to the page's bottom, as the frame of this page and of every
+  continuation page (same frame, same physical page size).
+- **Pages:** a schema page with no component is one blank page; components paint in schema order, overlaps
+  unresolved; a single-component page may continue onto further physical pages right after it; several components
+  must all fit, else `ReportRenderException`. An empty report has no pages. Unsupported components are refused.
+- **Document:** `new RenderedDocument(pages)`, which collects the distinct font identities its runs use.
+
+RLAY-1 limits, stated: literal `TextComponent` only (text shown exactly as written, braces included) - no
+expressions, no data binding, no images, no tables, no lines or rectangles, no headers or footers, no PDF. A page that
+holds several components must fit on one physical page; only a single-component page may paginate. The schema has no
+language (the context supplies one, `"und"` by default) and fonts come from a host-supplied font set.
+
 ## 4. Pagination
 
 **Input:** the measured flow. **Output:** the same content assigned to physical pages.
@@ -168,7 +208,8 @@ RenderedDocument
 ```
 
 Not yet: keep-together, widows/orphans, keep-with-next, page breaks, bands, tables - each a rule around the paginator's
-choice of a page's last line, added with the report features that need it.
+choice of a page's last line, added with the report features that need it. The report engine (§3.1) is the first
+producer of `RenderedPage`s from page slices.
 
 ## 5. Command emission, and why it is a separate step
 

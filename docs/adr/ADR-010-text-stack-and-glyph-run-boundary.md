@@ -176,5 +176,7 @@ long-term direction if size, PDF/A-3 or tagging requirements demand it. Not now.
 
 1. Native Arabic reader reviews the A3 PDF; copy/paste tried in Acrobat, Chrome, Edge, Firefox, Preview.
 2. Confirm whether SkiaSharp's build subsets fonts; if not, quantify size per font and decide whether that is acceptable for M1–M3.
+   **Measured by PDF-1 ([ADR-017](ADR-017-pdf-export-with-skia.md) §6): it does not** - the whole font file is embedded,
+   deflated (Amiri 431,116 → 212,954 bytes; hello-report 215,373 bytes). Acceptability for M1–M3: still open.
 3. Run the spike on Linux (container) to validate native asset loading for both libraries.
 4. OFL and font subsetting: confirm our reading of the OFL FAQ before an exporter subsets OFL fonts.

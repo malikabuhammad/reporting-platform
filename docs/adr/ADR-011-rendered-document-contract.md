@@ -133,6 +133,8 @@ depend on the input contract.
    e.g. `Export(document, fonts)` (no duplication, but two things must travel together); (c) both — (b) in
    process, (a) when serialized. Layout already holds the `FontFace` bytes, so either is cheap to supply.
    To be decided by the first ticket that needs it (LAY-1 produces the ids, PDF-1 consumes the bytes).
+   **Answered for in-process export by [ADR-017](ADR-017-pdf-export-with-skia.md) §2: option (b)** - the exporter
+   receives the font files next to the document; (a)/(c) remain open for a serialized document.
    Whatever is chosen, `FontResourceId.Matches` is the mandatory check at the point of use.
 2. **Font subsetting and the OFL** (carried over from ADR-010): subsetting is an exporter concern, invisible
    to this model.

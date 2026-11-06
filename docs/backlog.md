@@ -8,7 +8,7 @@ architecture will learn from the first slices, and detailed tickets written now 
 | Milestone | Outcome | Status |
 |---|---|---|
 | **M0 — Foundation** | Docs, ADRs, schema contracts, round-trip tests, `hello-report.json` | ✅ done |
-| **M1 — Hello World PDF** | `reporting render --template hello-report.json --output hello.pdf` produces a PDF with correctly shaped Arabic + Latin text | next |
+| **M1 — Hello World PDF** | `reporting render --template hello-report.json --output hello.pdf` produces a PDF with correctly shaped Arabic + Latin text | in progress (CLI-1 left) |
 | M2 — Data-bound report | Expressions + JSON data; a single-page invoice | |
 | M3 — Paginated Arabic invoice | Table band, multi-page, repeating header, page numbers, logo | |
 
@@ -16,13 +16,14 @@ architecture will learn from the first slices, and detailed tickets written now 
 recommended order:
 
 ```text
-TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → RLAY-1 ✅ → PDF-1 → CLI-1      (SCH-2, SCH-3 can run in parallel)
+TXT-1 ✅ → BIDI-1 ✅ → TXT-2 ✅ → RD-1 ✅ → ITEM-1 ✅ → LAY-1 ✅ → LB-1 ✅ → LAY-2 ✅ → PAG-1 ✅ → RLAY-1 ✅ → PDF-1 ✅ → CLI-1      (SCH-2, SCH-3 can run in parallel)
 ```
 
 LAY-1 turned out to be the static layout of one caller-selected line (its scope was locked down before it was built),
 LB-1 added line breaking on top of it, and **LAY-2** connected the two into multi-line text layout - a text box into a
 stacked block of lines, without pagination; PAG-1 paginated such blocks, and **RLAY-1** closed the original LAY-1 ticket:
-`ReportDefinition` → `Reporting.Engine` → `RenderedDocument` for literal text. Next: PDF-1.
+`ReportDefinition` → `Reporting.Engine` → `RenderedDocument` for literal text, and **PDF-1** wrote that document as a
+PDF (`Reporting.Export.Pdf`). Next: CLI-1.
 
 TXT-1 (done, see ADR-010) put the largest risk first and changed the plan in one important way: BiDi
 resolution is **our** code, not a library's, so BIDI-1 is new and comes first — it has no dependencies,
@@ -331,7 +332,28 @@ Needed by EPIC 10. Format and transport to be designed then.
 
 ## EPIC 8 — PDF Export
 
-### PDF-1 — PDF exporter for text
+### PDF-1 — PDF exporter for text ✅ done (2026-11-06)
+
+Outcome: new project `Reporting.Export.Pdf` (`PdfExporter.Export(document, fontFiles[, output], options)`,
+`PdfExportOptions { Title, Created, Modified }`, `PdfExportException`) and `tests/Reporting.Export.Pdf.Tests` (PdfPig
+and PDFium as readers); [ADR-017](adr/ADR-017-pdf-export-with-skia.md) (accepted). What later tickets must know:
+
+- **Fonts travel next to the document** (ADR-011 option b): each `FontResources` id is resolved to the supplied file
+  that `Matches`; missing file, face or glyph id → `PdfExportException`, never a substitute. Unused files are ignored.
+- **Skia paints only**: positioned text runs with UTF-8 text and UTF-8 cluster offsets; no shaping, no font lookup by
+  name. `DrawLine` / `DrawRectangle` and empty documents are refused.
+- **Deterministic**: no clock is read; dates only from the options, written in UTC (Skia appends the machine's offset;
+  the exporter rewrites it, same length, checked - ADR-017 §4). Byte-identical across runs, renders and threads.
+- **Measured**: hello-report = 215,373 bytes; **Skia does not subset** - the whole font is embedded, deflated (Amiri:
+  431,116 → 212,954 bytes). Page sizes are rounded to whole points by Skia (A4 → 595 × 842); content stays exact from
+  the top-left.
+- **Text layer, measured** (ADR-017 §5): PDFium recovers every character, including harakat; PdfPig everything except
+  the base letters of mark clusters (it ignores /ActualText). Pure-Latin lines extract exactly; pure-Arabic lines
+  exactly in PDFium for the tested lines, with one pinned counter-example where PDFium splits a line (xpdf exact).
+- **Still open:** the native-reader review and opening the PDF in Acrobat / Chrome / a Linux viewer (manual).
+
+Original ticket:
+
 
 - **Goal:** `RenderedDocument` → PDF bytes for documents containing `DrawGlyphRun`. (There is no clip command;
   LAY-1 leaves overflow visible and reports it.)

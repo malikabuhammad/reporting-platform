@@ -7,8 +7,8 @@ text layer ([text-layout.md](text-layout.md)): UAX #14 line breaking and width-c
 layout - a range of text into a block of stacked lines (`TextBoxLayout`, LAY-2), and the pagination of such a block
 over page content areas (`TextPaginator`, PAG-1). **PAG-1 paginates already-laid-out lines; it never reflows or
 reshapes text.** The report engine (`Reporting.Engine`, RLAY-1, §3.1) turns a `ReportDefinition` of literal text into
-a real `RenderedDocument`. Data binding, expressions, components other than text, report-flow pagination (bands) and
-every exporter are still design only; where this document describes those, names are provisional.
+a real `RenderedDocument`, and the PDF exporter (`Reporting.Export.Pdf`, PDF-1, §7) writes it as a PDF. Data binding,
+expressions, components other than text, report-flow pagination (bands) and every other exporter are still design only; where this document describes those, names are provisional.
 
 ```text
 ReportDefinition + Runtime Data
@@ -148,7 +148,7 @@ RenderedDocument
 - **Document:** `new RenderedDocument(pages)`, which collects the distinct font identities its runs use.
 
 RLAY-1 limits, stated: literal `TextComponent` only (text shown exactly as written, braces included) - no
-expressions, no data binding, no images, no tables, no lines or rectangles, no headers or footers, no PDF. A page that
+expressions, no data binding, no images, no tables, no lines or rectangles, no headers or footers (PDF is PDF-1's, §7). A page that
 holds several components must fit on one physical page; only a single-component page may paginate. The schema has no
 language (the context supplies one, `"und"` by default) and fonts come from a host-supplied font set.
 
@@ -313,8 +313,7 @@ DrawGlyphRun
   runs on a line is recovered by sorting on `SourceStart`.
 - **The font must be the font.** Glyph ids mean nothing in another font. `FontResourceId` is derived from the
   font's content, and `FontResourceId.Matches(bytes)` lets an exporter *detect* that it resolved the wrong
-  file. Where the bytes come from at export time is an open question (ADR-011); the document carries
-  identities only.
+  file. The document carries identities only; the bytes are handed to the exporter next to it (ADR-017 §2).
 
 **Validation happens once, at construction:** finite coordinates, page sizes > 0, stroke widths > 0, glyph ids
 0..65535, a non-default font id, valid source ranges, and the cluster rules above. Consumers never validate.
@@ -326,7 +325,8 @@ document can be cached and exported to several formats from several threads at o
 Today: page sizes, geometry, colours, stroke/fill descriptions, glyph runs, references to the original
 logical text, and font *identities*. Later, when a feature needs them: images, paths, clipping, and
 links/bookmarks/semantic tags expressed in neutral terms. Whether raw resource bytes (font files, encoded
-images) travel inside the document or next to it is an open question (ADR-011); today it holds none.
+images) travel inside a serialized document is still open (ADR-011); in process, font files travel next to it
+(ADR-017).
 
 ### Must never contain
 
@@ -341,10 +341,22 @@ images) travel inside the document or next to it is an open question (ADR-011); 
 
 ## 7. Exporters and viewers
 
-An exporter is a function `RenderedDocument → bytes`. The PDF exporter maps commands to PDF content
-streams and embeds (subsetted) fonts, resolved for the document's `FontResources` and verified with
-`FontResourceId.Matches`. Because `DrawGlyphRun` is glyph-based, the PDF
-backend must support drawing by glyph id with embedded fonts — a key criterion when the PDF library
-is chosen (see backlog, EPIC 8).
+An exporter is a function `RenderedDocument → bytes`. Because `DrawGlyphRun` is glyph-based, a backend only has to
+draw glyph ids with an embedded font at given positions - no text library.
+
+**The PDF exporter** (`Reporting.Export.Pdf`, PDF-1, [ADR-017](adr/ADR-017-pdf-export-with-skia.md)):
+
+```csharp
+byte[] pdf = PdfExporter.Export(document, fontFiles, new PdfExportOptions { Title = "Invoice" });
+```
+
+- **Fonts:** each of `document.FontResources` is resolved to the supplied file that `FontResourceId.Matches`, loaded
+  from bytes with its face index; every glyph id is checked against the font. Missing → `PdfExportException`.
+- **Drawing:** one Skia positioned text run per `DrawGlyphRun` (glyph ids, positions from layout, the run's UTF-8 text
+  and UTF-8 cluster offsets, which give PDF readers the characters behind contextual forms). Skia's canvas has the
+  model's coordinates (points, top-left, Y down). No shaping, no reordering, no font lookup by name.
+- **Not yet:** lines, rectangles (refused), images, clipping, subsetting (the whole font is embedded, deflated), PDF/A,
+  tagging, links. Page sizes are whole points (Skia); positions are exact from the top-left.
+- **Deterministic:** no clock; dates only from the options, written in UTC; byte-identical for identical input.
 
 Viewers are the same idea with a canvas instead of a file.

@@ -9,8 +9,10 @@ itemised by script and font (explicit fallback list, no OS fonts) and shaped wit
 the engine's output contract (`RenderedDocument`) is defined, and a text box becomes a block of measured lines -
 broken by the engine's own UAX #14 (all 19,346 Unicode 18 conformance cases), laid out, and stacked vertically into
 positioned glyph runs, which can be paginated over page areas without reflow (`Reporting.Layout`), and the report
-engine turns a report definition of literal text into a real `RenderedDocument` (`Reporting.Engine`). Current limits:
-literal text components only - no expressions, no data binding, no images, no tables - and no exporter (no PDF) yet. Next milestone: hello-world PDF — see [docs/backlog.md](docs/backlog.md).
+engine turns a report definition of literal text into a real `RenderedDocument` (`Reporting.Engine`), which the PDF
+exporter writes as a PDF with embedded fonts and a searchable text layer (`Reporting.Export.Pdf`). Current limits:
+literal text components only - no expressions, no data binding, no images, no tables, no lines - and no command-line
+tool yet. Next: `reporting render` (CLI-1), which completes the hello-world PDF milestone — see [docs/backlog.md](docs/backlog.md).
 
 ```bash
 dotnet test Reporting.slnx

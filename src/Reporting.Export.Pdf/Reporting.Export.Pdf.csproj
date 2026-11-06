@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The first exporter (PDF-1, ADR-010 section 3, ADR-017): RenderedDocument -> PDF bytes. It references the OUTPUT
+    CONTRACT (Reporting.Rendering) and SkiaSharp, and nothing else: it cannot see the report schema, the text stack,
+    layout or the engine, so it cannot shape, reorder, re-break or re-measure text - it paints glyph ids where layout
+    put them.
+
+    Skia is used strictly as a GLYPH PAINTER (SKTextBlobBuilder.AllocatePositionedTextRun: glyph ids, positions, the
+    run's UTF-8 text and clusters). SKShaper, DrawShapedText and SkiaSharp.HarfBuzz are NOT referenced (ADR-010:
+    SKShaper performs no BiDi and reverses mixed lines). Typefaces are created from font BYTES, never by family name.
+
+    THE VERSION IS PINNED EXACTLY ([x]): the PDF bytes depend on Skia's PDF backend, and byte-identical output is an
+    acceptance criterion. An upgrade is a deliberate, reviewed change.
+
+    NATIVE ASSETS ARE A DEPLOYMENT CONCERN, NOT THIS LIBRARY'S (as for HarfBuzzSharp, docs/text-layout.md
+    "Deployment"): the package brings the Windows and macOS natives; an executable deployed to Linux references
+    SkiaSharp.NativeAssets.Linux itself, at exactly this version.
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="[4.152.1]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reporting.Rendering\Reporting.Rendering.csproj" />
+  </ItemGroup>
+
+  <!-- The cluster -> UTF-8 offset arithmetic is tested directly: no font at hand exercises every case through a reader. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reporting.Export.Pdf.Tests" />
+  </ItemGroup>
+
+</Project>

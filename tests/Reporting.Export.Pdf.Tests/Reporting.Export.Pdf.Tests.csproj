@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <!--
+    PDF READERS, IN THE TEST PROJECT ONLY (PDF-1): the exporter is checked by two independent readers, as in TXT-1 -
+    PdfPig (managed) and PDFium (Chromium's PDF engine, through Docnet.Core). Neither is referenced by src/.
+  -->
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+  </ItemGroup>
+
+  <!--
+    This test executable renders real reports end to end (engine + HarfBuzz + PDF), so, as a deployment unit, it
+    supplies the Linux natives of BOTH native libraries itself, each at its binding's exact version (a test checks).
+    Reporting.Export.Pdf and Reporting.Text.HarfBuzz reference only the managed bindings.
+  -->
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="[14.2.1.201]" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="[4.152.1]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reporting.Export.Pdf\Reporting.Export.Pdf.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Engine\Reporting.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Reporting.Text.HarfBuzz\Reporting.Text.HarfBuzz.csproj" />
+  </ItemGroup>
+
+  <!-- Synthetic fonts (a second, different font file for the font-resolution tests), shared with the text tests. -->
+  <ItemGroup>
+    <Compile Include="..\Reporting.Text.Tests\Support\SyntheticFont.cs" Link="Support\SyntheticFont.cs" />
+  </ItemGroup>
+
+  <!-- The pinned real font and the shipped sample report. -->
+  <ItemGroup>
+    <Content Include="..\assets\fonts\**\*" Link="fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\samples\**\*.json" Link="samples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

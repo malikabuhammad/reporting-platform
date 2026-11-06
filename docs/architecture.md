@@ -87,12 +87,14 @@ src/Reporting.Text.HarfBuzz     the HarfBuzz implementation of ITextShaper - the
 src/Reporting.Rendering         the OUTPUT contract: RenderedDocument, pages, DrawGlyphRun / DrawLine / DrawRectangle
 src/Reporting.Layout            multi-line text layout (TextBoxLayout): line selection (LineBreaker), line layout (LineLayout: BiDi runs -> items -> shaping -> DrawGlyphRuns), vertical stacking; pagination of laid-out blocks (TextPaginator)
 src/Reporting.Engine            the report engine: ReportDefinition -> RenderedDocument (schema interpretation, mm -> pt, fonts, layout + pagination orchestration)
+src/Reporting.Export.Pdf        the first exporter: RenderedDocument + font files -> PDF bytes (SkiaSharp as a glyph painter) - the only project that sees SkiaSharp
 tests/Reporting.Schema.Tests    round-trip, versioning, strict-reading, sample tests, dependency rule
 tests/Reporting.Text.Tests      official Unicode conformance suites, table verification, regression, fuzz
 tests/Reporting.Text.HarfBuzz.Tests   shaping, BiDi -> shaping integration, goldens, resource ownership, version pins
 tests/Reporting.Rendering.Tests  invariants of the output contract; cluster + font identity transfer from shaping
 tests/Reporting.Layout.Tests    line breaking, line and text-box layout and pagination with a fake shaper (exact numbers); the real pipeline end to end with HarfBuzz; two layout goldens; dependency rule
 tests/Reporting.Engine.Tests    report definitions through the engine with HarfBuzz: units, styles, fonts, pagination, refusals, Arabic, mixed BiDi, the sample; two document goldens; dependency rules
+tests/Reporting.Export.Pdf.Tests  reports -> engine -> PDF, read back with PdfPig and PDFium: pages, sizes, positions, colour, fonts, text layer, determinism, refusals, the sample; dependency rules
 tests/assets/fonts/             the pinned, redistributable test font (Amiri, OFL)
 unicode/                        pinned Unicode Character Database files + the table generator
 spikes/                         throw-away experiments (not in the solution)
@@ -103,7 +105,9 @@ and do not reference each other. `Reporting.Text.HarfBuzz` references `Reporting
 platform-native asset packages belong to executables, never to a library. `Reporting.Layout` references exactly
 `Reporting.Text` and `Reporting.Rendering` - no package, no shaping library (it receives an `ITextShaper` from its
 host) and never `Reporting.Schema`. `Reporting.Engine` references `Schema`, `Text`, `Layout` and `Rendering`, no
-package, and nothing references it (ADR-016). Every one of these rules is checked by a test in
+package, and nothing references it (ADR-016). `Reporting.Export.Pdf` references `Reporting.Rendering` and the pinned
+managed SkiaSharp binding only - it cannot see the schema, the text stack, layout or the engine - and nothing in `src/`
+references it (ADR-017). Every one of these rules is checked by a test in
 the project's own test project. Empty placeholder projects
 were deliberately **not** created: an empty project documents nothing, but it does add build time,
 and it invites code to be put there "because the project exists". Each project below is created by
@@ -123,7 +127,7 @@ check*. Each planned project exists for such a rule:
 | `Reporting.Rendering` ✅ | The `RenderedDocument` model: pages of `DrawGlyphRun` / `DrawLine` / `DrawRectangle` in points, font *identities* (`FontResourceId`) — **model only**, immutable, no serializer (ADR-011) | nothing | Exporters and viewers can reference the output contract *without* referencing the engine. |
 | `Reporting.Layout` ✅ | Text layout and pagination in points; drives the text pipeline. `TextPaginator`, pagination of a laid-out block over page content areas without reflow (PAG-1); `TextBoxLayout`, multi-line text layout of one text box (LAY-2) - built on `LineBreaker`, width-constrained line selection measured by shaping (LB-1), and `LineLayout`, the layout of one line (LAY-1) | `Text`, `Rendering` - never `Schema` (ADR-016) | Layout depends on abstractions for fonts/shaping, never on a native library, and never on the input format. |
 | `Reporting.Engine` ✅ (RLAY-1) | The public entry point: definition (+ data, later) → `RenderedDocument`. Schema interpretation, mm → pt, component dispatch, style and font resolution, layout and pagination orchestration, page assembly | `Schema`, `Text`, `Layout`, `Rendering`; `Data`, `Expressions` when they exist | Hosts get one small API; schema knowledge stays out of the text engine; no text algorithm or output format lives here. Replaces the planned `Reporting.Core` (note 4). |
-| `Reporting.Export.Pdf` | `RenderedDocument` → PDF bytes | `Reporting.Rendering` + a PDF library | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition` at all. |
+| `Reporting.Export.Pdf` ✅ (PDF-1) | `RenderedDocument` + the font files → PDF bytes; SkiaSharp strictly as a glyph painter (ADR-010 §3, ADR-017) | `Reporting.Rendering` + SkiaSharp | The PDF library is reachable from exactly one project. It cannot see `ReportDefinition`, shaping or layout at all. |
 | `apps/Reporting.Cli` | `reporting render --template … --data … --output …` | `Engine`, `Export.Pdf`, `Text.HarfBuzz` | The composition root: the only place where engine and infrastructure meet. |
 
 Differences from the initially proposed structure, and why:

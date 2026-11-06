@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Reporting.Engine/Reporting.Engine.csproj" />
+    <Project Path="src/Reporting.Export.Pdf/Reporting.Export.Pdf.csproj" />
     <Project Path="src/Reporting.Layout/Reporting.Layout.csproj" />
     <Project Path="src/Reporting.Rendering/Reporting.Rendering.csproj" />
     <Project Path="src/Reporting.Schema/Reporting.Schema.csproj" />
@@ -9,6 +10,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reporting.Engine.Tests/Reporting.Engine.Tests.csproj" />
+    <Project Path="tests/Reporting.Export.Pdf.Tests/Reporting.Export.Pdf.Tests.csproj" />
     <Project Path="tests/Reporting.Layout.Tests/Reporting.Layout.Tests.csproj" />
     <Project Path="tests/Reporting.Rendering.Tests/Reporting.Rendering.Tests.csproj" />
     <Project Path="tests/Reporting.Schema.Tests/Reporting.Schema.Tests.csproj" />

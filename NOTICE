@@ -1,0 +1,12 @@
+Reporting
+Copyright 2026 Malik
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party material under its own license:
+
+- Unicode Character Database files under unicode/ (and the tables generated from
+  them): Unicode License V3, see unicode/LICENSE-UNICODE.txt.
+- The Amiri font (tests/assets/fonts/Amiri, spikes/TextPdfSpike/assets/fonts),
+  used only by tests and the spike: SIL Open Font License 1.1, see the OFL.txt
+  next to each copy.

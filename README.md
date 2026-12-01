@@ -40,3 +40,8 @@ same command produces the same PDF on every machine.
 and nothing under `src/` may reference them.
 
 Requires the .NET 10 SDK.
+
+## License
+
+Apache License 2.0 - see [LICENSE](LICENSE). Third-party material (Unicode data, the Amiri test font) keeps
+its own license - see [NOTICE](NOTICE).

@@ -1,0 +1,27 @@
+# CI-1: build and test on every push to main and every pull request.
+# Windows and Linux because the text stack loads native libraries (HarfBuzz, Skia, PDFium in tests)
+# whose Linux packages are referenced but were never exercised before this workflow (ADR-010).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false # a Linux-only failure must not hide the Windows result, and vice versa
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # Warnings are errors (Directory.Build.props), so the build step is also the warning gate.
+      - run: dotnet test Reporting.slnx --configuration Release

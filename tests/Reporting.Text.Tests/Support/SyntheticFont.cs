@@ -8,8 +8,10 @@ namespace Reporting.Text.Tests.Support;
 /// Tests need "a primary font that deliberately lacks X" and "a fallback that has it"; real fonts that fit are
 /// 0.6 - 2 MB each and come with licences, while this is 60 lines, exact, and has nothing to redistribute.
 ///
-/// The fonts have the tables a shaper needs to load them (head, hhea, maxp, hmtx, cmap) and no outlines: every
-/// glyph is empty and 500 units wide. Character k of the covered set maps to glyph k + 1; glyph 0 is "missing".
+/// The fonts have the tables a shaper needs to load them (head, hhea, maxp, hmtx, cmap) plus loca and glyf with no
+/// outlines: every glyph is empty and 500 units wide. Character k of the covered set maps to glyph k + 1; glyph 0 is
+/// "missing". loca/glyf are there for the PDF exporter: Skia on Linux (FreeType) rejects a TrueType font without
+/// them, while Skia on Windows and HarfBuzz accept it - found by CI-1.
 /// (Shared with Reporting.Text.HarfBuzz.Tests as a linked file.)
 /// </summary>
 public static class SyntheticFont
@@ -28,9 +30,11 @@ public static class SyntheticFont
         var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["cmap"] = format == CmapFormat.Format12 ? Cmap12(ranges) : Cmap4(ranges),
+            ["glyf"] = new byte[4],                    // must exist; no glyph points into it
             ["head"] = Head(marker),
             ["hhea"] = Hhea(),
             ["hmtx"] = Hmtx(glyphCount),
+            ["loca"] = new byte[2 * (glyphCount + 1)], // short offsets (head.indexToLocFormat 0), all 0: every glyph empty
             ["maxp"] = Maxp(glyphCount),
         };
 
@@ -142,8 +146,8 @@ public static class SyntheticFont
 
     private static byte[] Maxp(int glyphCount)
     {
-        var maxp = new byte[6];
-        U32(maxp, 0, 0x00005000);
+        var maxp = new byte[32];       // version 1.0, the TrueType-outline form; the remaining limits stay 0
+        U32(maxp, 0, 0x00010000);
         U16(maxp, 4, (ushort)glyphCount);
         return maxp;
     }

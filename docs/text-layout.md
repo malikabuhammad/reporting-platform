@@ -550,7 +550,14 @@ customer application using the SDK — and test projects that must run on Linux 
 library's pin. Without the package, the first shaping call on Linux fails with `DllNotFoundException` for
 `libHarfBuzzSharp`. After deployment, `HarfBuzzTextShaper.NativeVersion` reports the engine that was
 actually loaded; applications should log it at start-up and may compare it with
-`HarfBuzzTextShaper.ExpectedNativeVersion`. Nothing has been run on Linux or macOS yet.
+`HarfBuzzTextShaper.ExpectedNativeVersion`.
+
+CI (CI-1, `.github/workflows/ci.yml`) runs the whole suite on Windows and on Linux (`ubuntu-latest`: glibc, x64).
+macOS, musl/Alpine and arm64 have not been run. Two Linux findings so far:
+- Skia's Linux native library needs fontconfig on the machine (`libfontconfig1`). `ubuntu-latest` has it; the
+  `mcr.microsoft.com/dotnet/sdk:10.0` image does not, and the PDF-writing tests fail there until it is installed.
+- Skia on Linux loads fonts with FreeType, which rejects a TrueType font without `loca`/`glyf` that Skia on Windows
+  and HarfBuzz accept. Real fonts have those tables; the synthetic test fonts now do too.
 
 ## 6. Stage 6: static line layout (LAY-1)
 

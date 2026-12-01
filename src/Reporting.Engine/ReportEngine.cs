@@ -2,7 +2,6 @@ using Reporting.Layout;
 using Reporting.Rendering;
 using Reporting.Schema;
 using Reporting.Text.Bidi;
-using Reporting.Text.Itemization;
 
 namespace Reporting.Engine;
 
@@ -157,16 +156,16 @@ public static class ReportEngine
     }
 
     /// <summary>
-    /// The schema's text style mapped to layout's: fonts from the host's font set, size in points (the schema's only
+    /// The schema's text style mapped to layout's: fonts from the host's font set (with the context's language - the
+    /// schema has none - already validated as layout's ItemizationContext), size in points (the schema's only
     /// non-millimetre length), colour channel by channel, base direction, and the LOGICAL alignment resolved to a
-    /// physical one by that direction (start = left for LTR, right for RTL). Language: the context's (the schema has
-    /// none).
+    /// physical one by that direction (start = left for LTR, right for RTL).
     /// </summary>
     private static LineStyle Style(TextComponent text, string where, ReportRenderContext context)
     {
         var style = text.Style ?? throw new ReportRenderException($"{where}: the style is missing.");
         if (!(style.FontSize > 0) || !double.IsFinite(style.FontSize)) throw new ReportRenderException($"{where}: font size {style.FontSize} pt must be a positive, finite number.");
-        if (style.FontFamily is null || !context.TryGetFonts(style.FontFamily, style.Bold, style.Italic, out var fonts))
+        if (style.FontFamily is null || !context.TryGetItemization(style.FontFamily, style.Bold, style.Italic, out var itemization))
         {
             throw new ReportRenderException(
                 $"{where}: the font set has no fonts for '{style.FontFamily}' (bold: {style.Bold}, italic: {style.Italic}). Map it in the " +
@@ -189,7 +188,7 @@ public static class ReportEngine
         };
 
         return new LineStyle(
-            new ItemizationContext(fonts, context.Language),
+            itemization, // validated with the context: the language and the fallback list cannot fail here
             style.FontSize,
             rtl ? ParagraphDirection.RightToLeft : ParagraphDirection.LeftToRight,
             alignment,

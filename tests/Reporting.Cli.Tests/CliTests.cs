@@ -84,6 +84,10 @@ public class CliTests
     [InlineData(new[] { "render", "--template", "a.json", "--output", "x.pdf", "--font", "A:heavy=a.ttf" }, "unknown or repeated style \"heavy\"")]
     [InlineData(new[] { "render", "--template", "a.json", "--output", "x.pdf", "--font", "A:bold:bold=a.ttf" }, "unknown or repeated style \"bold\"")]
     [InlineData(new[] { "render", "--template", "a.json", "--output", "x.pdf", "--data", "d.json" }, "--data is not supported yet")]
+    [InlineData(new[] { "render", "--template", "", "--output", "x.pdf" }, "--template needs a value")]
+    [InlineData(new[] { "render", "--template", "   ", "--output", "x.pdf" }, "--template needs a value")]
+    [InlineData(new[] { "render", "--template", "a.json", "--output", "" }, "--output needs a value")]
+    [InlineData(new[] { "render", "--template", "a.json", "--output", "x.pdf", "--font", "A=   " }, "the font file path is empty")]
     public void A_malformed_command_line_exits_2_with_a_message_and_the_usage(string[] args, string message)
     {
         var (exit, _, stderr) = Run(args);
@@ -173,6 +177,78 @@ public class CliTests
 
         Assert.Equal(1, exit); // an empty report renders to no pages, and a PDF needs one
         Assert.Contains("the PDF cannot be written", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_path_the_file_system_cannot_represent_exits_1_instead_of_crashing()
+    {
+        var directory = NewDirectory();
+
+        var template = Run("render", "--template", "bad\0name.json", "--output", Path.Combine(directory, "x.pdf"));
+        var output = Run("render", "--template", HelloReport, "--output", Path.Combine(directory, "bad\0name.pdf"), "--font", HelloFont);
+        var font = Run("render", "--template", HelloReport, "--output", Path.Combine(directory, "x.pdf"), "--font", "Noto Naskh Arabic:bold=bad\0name.ttf");
+
+        Assert.Equal((1, 1, 1), (template.Exit, output.Exit, font.Exit));
+        Assert.Contains("cannot read the template", template.Error, StringComparison.Ordinal);
+        Assert.Contains("is not a valid path", output.Error, StringComparison.Ordinal);
+        Assert.Contains("is not a valid path", font.Error, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(directory));
+    }
+
+    [Fact]
+    public void A_font_list_the_render_context_refuses_exits_1_with_its_reason()
+    {
+        var args = new List<string> { "render", "--template", HelloReport, "--output", Path.Combine(NewDirectory(), "x.pdf") };
+        for (var i = 0; i <= 255; i++) args.AddRange(["--font", HelloFont]); // 256 fonts for one style; itemisation takes 255
+
+        var (exit, _, stderr) = Run([.. args]);
+
+        Assert.Equal(1, exit);
+        Assert.Contains("the --font list cannot be used", stderr, StringComparison.Ordinal);
+        Assert.Contains("At most 255 fonts", stderr, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------ the output file: replaced whole, or not at all
+
+    [Fact]
+    public void An_existing_output_file_is_replaced_by_the_complete_pdf_and_no_temporary_file_is_left()
+    {
+        var directory = NewDirectory();
+        var output = WriteFile(directory, "hello.pdf", "an older file");
+        var reference = Path.Combine(NewDirectory(), "reference.pdf");
+        Assert.Equal(0, Run("render", "--template", HelloReport, "--output", reference, "--font", HelloFont).Exit);
+
+        var (exit, _, stderr) = Run("render", "--template", HelloReport, "--output", output, "--font", HelloFont);
+
+        Assert.True(exit == 0, stderr);
+        Assert.Equal(File.ReadAllBytes(reference), File.ReadAllBytes(output));
+        Assert.Equal([output], Directory.GetFileSystemEntries(directory));
+    }
+
+    [Fact]
+    public void When_the_pdf_cannot_be_put_in_place_the_target_is_untouched_and_no_temporary_file_is_left()
+    {
+        var directory = NewDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(directory, "taken.pdf")).FullName; // a directory where the file should go
+
+        var (exit, _, stderr) = Run("render", "--template", HelloReport, "--output", target, "--font", HelloFont);
+
+        Assert.Equal(1, exit);
+        Assert.Contains("cannot write", stderr, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        Assert.Equal([target], Directory.GetFileSystemEntries(directory)); // the complete PDF was written to a temporary file, then removed
+    }
+
+    [Fact]
+    public void A_failed_render_leaves_an_existing_output_file_untouched()
+    {
+        var output = WriteFile(NewDirectory(), "hello.pdf", "the previous, good file");
+
+        var (exit, _, _) = Run("render", "--template", HelloReport, "--output", output); // no --font: the engine refuses
+
+        Assert.Equal(1, exit);
+        Assert.Equal("the previous, good file", File.ReadAllText(output));
     }
 
     private const string TwoStyles = """

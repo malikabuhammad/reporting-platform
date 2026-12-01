@@ -111,17 +111,20 @@ public static class ReportingCli
             }
         }
 
-        var document = ReportEngine.Render(report, new ReportRenderContext(shaper, fontSet));
-        var pdf = PdfExporter.Export(document, fontFiles.Values.Select(f => f.Data), new PdfExportOptions { Title = report.Name });
-
+        ReportRenderContext context;
         try
         {
-            File.WriteAllBytes(arguments.Output, pdf);
+            context = new ReportRenderContext(shaper, fontSet);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (ArgumentException e)
         {
-            throw new InputException($"cannot write \"{arguments.Output}\": {e.Message}");
+            // The files themselves were checked above; what remains is the list, e.g. more fallbacks than itemisation supports.
+            throw new InputException($"the --font list cannot be used: {e.Message}");
         }
+
+        var document = ReportEngine.Render(report, context);
+        var pdf = PdfExporter.Export(document, fontFiles.Values.Select(f => f.Data), new PdfExportOptions { Title = report.Name });
+        WriteAtomically(arguments.Output, pdf);
 
         if (arguments.Verbose) stdout.WriteLine($"{document.Pages.Length} page(s), {document.FontResources.Length} font(s), {pdf.Length} bytes");
         stdout.WriteLine($"wrote {arguments.Output}");
@@ -129,9 +132,9 @@ public static class ReportingCli
     }
 
     /// <summary>
-    /// Each distinct file once, by full path, in the order first named. Every file is loaded by the shaper here, before
-    /// rendering: a file that is not a usable font is an input error naming the file - not a failure deep in layout, and
-    /// not only when a style happens to use it.
+    /// Each distinct file once, by full path, in the order first named. Every file is loaded by the shaper here. The
+    /// render context validates its fonts too (by font id); this check comes first so that the message names the FILE
+    /// the user typed.
     /// </summary>
     private static Dictionary<string, FontFace> LoadFonts(IReadOnlyList<FontArgument> fonts, HarfBuzzTextShaper shaper)
     {
@@ -148,7 +151,7 @@ public static class ReportingCli
                 shaper.GetFontMetrics(face);
                 loaded.Add(path, face);
             }
-            catch (Exception e) when (e is ArgumentException or FormatException or InvalidDataException)
+            catch (ArgumentException e)
             {
                 throw new InputException($"\"{font.Path}\" is not a usable font file: {e.Message}");
             }
@@ -157,7 +160,64 @@ public static class ReportingCli
         return loaded;
     }
 
-    private static string FullPath(string path) => Path.GetFullPath(path);
+    /// <summary>
+    /// The PDF goes to a temporary file in the output's directory, which then replaces the output in one rename (same
+    /// directory, so the same volume). An existing file is therefore never truncated or half-written: it is replaced by
+    /// the complete PDF, or left as it was. The temporary file is removed when anything fails.
+    /// </summary>
+    private static void WriteAtomically(string output, byte[] pdf)
+    {
+        var target = FullPath(output);
+        var directory = Path.GetDirectoryName(target);
+        var name = Path.GetFileName(target);
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(name))
+        {
+            throw new InputException($"cannot write \"{output}\": it does not name a file.");
+        }
+
+        var temporary = Path.Combine(directory, $".{name}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllBytes(temporary, pdf);
+            File.Move(temporary, target, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InputException($"cannot write \"{output}\": {e.Message}");
+        }
+        finally
+        {
+            DeleteIfPresent(temporary);
+        }
+    }
+
+    /// <summary>
+    /// Cleanup of the temporary file (after a successful move it no longer exists, and File.Delete of a missing file does
+    /// nothing). If it cannot be removed it is left behind: the error to report is the one that made the write fail.
+    /// </summary>
+    private static void DeleteIfPresent(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>A path the file system cannot even represent (e.g. one containing a NUL character) is an input error, not a crash.</summary>
+    private static string FullPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (ArgumentException e)
+        {
+            throw new InputException($"\"{path}\" is not a valid path: {e.Message}");
+        }
+    }
 
     private static string ReadText(string path, string what) => Read(path, what, File.ReadAllText);
 
@@ -169,7 +229,7 @@ public static class ReportingCli
         {
             return read(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
             throw new InputException($"cannot read the {what} \"{path}\": {e.Message}");
         }

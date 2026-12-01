@@ -19,6 +19,7 @@ public interface ITextShaper
     ShapedRun Shape(in ShapingRequest request);
 
     /// <summary>The font's vertical metrics, from which layout derives the line box.</summary>
+    /// <exception cref="ArgumentException">The font's data is not a face this shaper can use. (Hosts call this once per font to validate a font set before rendering.)</exception>
     FontMetrics GetFontMetrics(FontFace font);
 
     /// <summary>The ink box of one glyph. False if the font has no such glyph.</summary>

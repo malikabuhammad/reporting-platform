@@ -31,7 +31,10 @@ semantics (bands, headers, keep rules) that later tickets own.
 3. **Fonts come from a host-supplied font set.** `ReportRenderContext` maps the schema's (family, bold, italic) - family
    compared exactly - to an ordered `FontFace` list (primary, then explicit fallbacks). An unmapped style is an error:
    no OS lookup, no implicit fallback, no synthetic bold or italic. The language is the context's (`"und"` by default):
-   the schema has none.
+   the schema has none. *(Clarified 2026-11-08:)* the context is **validated when it is built** -
+   each mapping becomes layout's `ItemizationContext` (its rules for the language tag and the number of fallbacks) and
+   every font is loaded once by the shaper - so a configuration the pipeline would reject is an `ArgumentException`
+   from the context's constructor, and `Render` reports only problems of the report (`ReportRenderException`).
 4. **A component's box is its text frame; continuation repeats the frame.** The width is the layout width; the height
    is the room on the page, cut to the page's bottom edge when the box extends past it. Text that needs more room is
    paginated by `TextPaginator` with the same frame on continuation pages of the same physical size. Text is never

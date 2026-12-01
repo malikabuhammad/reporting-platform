@@ -30,7 +30,10 @@ internal sealed record FontArgument(string Family, bool Bold, bool Italic, strin
             }
         }
 
-        return new FontArgument(family, bold, italic, value[(equals + 1)..]);
+        var path = value[(equals + 1)..];
+        if (string.IsNullOrWhiteSpace(path)) throw new UsageException($"--font \"{value}\": the font file path is empty.");
+
+        return new FontArgument(family, bold, italic, path);
     }
 }
 
@@ -61,11 +64,13 @@ internal sealed record RenderArguments(string Template, string Output, IReadOnly
         return new RenderArguments(template, output, fonts, data, verbose);
     }
 
+    /// <summary>The value after an option. Missing, another option, or blank ("" or spaces - no file has that name) is a usage error.</summary>
     private static string Value(IReadOnlyList<string> args, ref int i)
     {
-        if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+        var option = args[i];
+        if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(args[i + 1]))
         {
-            throw new UsageException($"{args[i]} needs a value.");
+            throw new UsageException($"{option} needs a value.");
         }
 
         return args[++i];

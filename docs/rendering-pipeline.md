@@ -118,6 +118,9 @@ visual order, because the whole buffer was treated as one RTL run — so **BiDi 
 `ReportEngine.Render(ReportDefinition, ReportRenderContext) → RenderedDocument` in `Reporting.Engine`, the one project
 that knows both the schema and the pipeline. The context carries the host's `ITextShaper`, its font set - (family,
 bold, italic) → ordered `FontFace`s, no OS lookup, no implicit fallback - and the shaping language (`"und"` default).
+The context is validated when it is built: each mapping becomes layout's `ItemizationContext` (language tag, at most
+255 fallbacks) and every font is loaded once by the shaper, so a host's configuration fails at construction
+(`ArgumentException`) and `Render` throws only `ReportRenderException`, for problems of the report itself.
 
 ```text
 ReportDefinition

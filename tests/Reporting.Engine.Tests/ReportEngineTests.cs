@@ -2,6 +2,8 @@ using Reporting.Engine.Tests.Support;
 using Reporting.Rendering;
 using Reporting.Schema;
 using Reporting.Text.HarfBuzz;
+using Reporting.Text.Itemization;
+using Reporting.Text.Shaping;
 using static Reporting.Engine.Tests.Support.EngineTestSupport;
 
 namespace Reporting.Engine.Tests;
@@ -278,6 +280,46 @@ public sealed class ReportEngineTests : IDisposable
         Assert.Throws<ArgumentException>(() => new ReportRenderContext(_shaper, [new FontMapping("A", false, false, [])]));
         Assert.Throws<ArgumentException>(() => new ReportRenderContext(_shaper, [new FontMapping(" ", false, false, [LatinOnly])]));
         Assert.Throws<ArgumentNullException>(() => new ReportRenderContext(null!, []));
+    }
+
+    /// <summary>
+    /// The context checks, when it is built, what layout would otherwise reject in the middle of a report: the language
+    /// and the length of a fallback list, by itemisation's own rules. Render then never throws ArgumentException for the
+    /// host's configuration - only ReportRenderException for the report.
+    /// </summary>
+    [Fact]
+    public void The_context_refuses_a_language_or_a_fallback_list_itemisation_would_reject_when_it_is_built()
+    {
+        var language = Assert.Throws<ArgumentException>(() => new ReportRenderContext(_shaper, [new FontMapping(Latin, false, false, [LatinOnly])], "ar_JO"));
+        var tooMany = Assert.Throws<ArgumentException>(() =>
+            new ReportRenderContext(_shaper, [new FontMapping(Latin, false, false, [.. Enumerable.Repeat(LatinOnly, TextItemizer.MaxFonts + 1)])]));
+
+        Assert.Equal("language", language.ParamName);
+        Assert.Contains("'ar_JO' is not a BCP 47 language tag", language.Message, StringComparison.Ordinal);
+        Assert.Equal("fonts", tooMany.ParamName);
+        Assert.Contains($"'{Latin}' (bold: False, italic: False)", tooMany.Message, StringComparison.Ordinal);
+
+        // The limits themselves are accepted, and such a context renders.
+        var atTheLimit = new ReportRenderContext(_shaper, [new FontMapping(Latin, false, false, [.. Enumerable.Repeat(LatinOnly, TextItemizer.MaxFonts)])], "ar-JO");
+        Assert.Single(ReportEngine.Render(Report(Page(100, 50, TextBox("Hello", 10, 10, 50, 10))), atTheLimit).Pages);
+    }
+
+    /// <summary>
+    /// A font the shaper cannot load (FontFace accepts any bytes; HarfBuzz decides) fails when the context is built,
+    /// naming the mapping and the font - before any report is rendered, and also when it is only a fallback.
+    /// </summary>
+    [Fact]
+    public void Every_mapped_font_is_loaded_when_the_context_is_built_so_an_unusable_font_never_reaches_layout()
+    {
+        var broken = new FontFace("this is not a font"u8);
+        var recording = new RecordingShaper(_shaper);
+
+        var error = Assert.Throws<ArgumentException>(() => new ReportRenderContext(recording, [new FontMapping(Latin, false, false, [LatinOnly, broken])]));
+
+        Assert.Equal("fonts", error.ParamName);
+        Assert.Contains(broken.Id, error.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{Latin}' (bold: False, italic: False)", error.Message, StringComparison.Ordinal);
+        Assert.Empty(recording.Requests); // loading is not shaping
     }
 
     // ------------------------------------------------------------------ the shipped sample

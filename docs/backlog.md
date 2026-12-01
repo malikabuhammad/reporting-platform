@@ -285,7 +285,9 @@ Scope: the smallest production path from the persisted schema to a real `Rendere
 - **Boundary:** Engine → Schema, Text, Layout, Rendering; Layout never sees the schema; nothing references the engine.
 - **Units:** millimetres → points once, at the engine; engine-owned geometry validated in millimetres before.
 - **Fonts:** host font set, exact family names, no OS lookup, no fallback, no synthetic styles; language from the
-  context (`"und"`), because the schema has none.
+  context (`"und"`), because the schema has none. The context validates itself when it is built (each mapping as
+  layout's `ItemizationContext`, every font loaded by the shaper): `Render` never fails on the host's configuration
+  (fixed 2026-11-08).
 - **Pages:** component box = text frame (height cut to the page bottom), repeated on continuation pages of the same
   size; only a single-component page may paginate; paint order = schema order; empty report → no pages; blank page →
   one blank page; unsupported components refused.
@@ -394,6 +396,11 @@ Outcome: new `apps/Reporting.Cli` (assembly `reporting`; `ReportingCli.Run(args,
   `--data` is a usage error with a clear message until EPIC 2. `--verbose` prints the HarfBuzz and Skia native versions.
 - **Argument parsing is hand-rolled**: one command and five options do not justify `System.CommandLine`.
 - PDF title = the report's name; no dates, so the same command writes the same bytes.
+- *(Fixed 2026-11-08)* A blank option value (`--template ""`, `--font "A=  "`) is a usage error and a path
+  the file system cannot represent an input error - never a crash. The PDF is written to a temporary file in the
+  output's directory and moved over the output in one rename: an existing file is replaced by the complete PDF or
+  left as it was, and the temporary file is removed on failure. (A failure in the middle of the write cannot be
+  injected by the tests; the guarantee comes from writing to a separate file.)
 
 Original ticket:
 
